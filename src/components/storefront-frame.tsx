@@ -1,17 +1,19 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { store } from "@/lib/catalog";
-import { getSiteContent, listCategories, type ShopSettings } from "@/lib/catalog-store";
+import { getSiteContent, hasBestSellers, listCategories, type ShopSettings } from "@/lib/catalog-store";
 import { catalogHref } from "@/lib/catalog-filter";
 import { isCampaignLive } from "@/lib/site-content";
+import { legalPages } from "@/lib/legal";
 import { Assistant } from "./assistant";
 import { CampaignBar } from "./campaign-bar";
 import { SiteMenu } from "./site-menu";
 import styles from "./storefront.module.css";
 
-function campaignHref(target: string) {
+function campaignHref(target: string, bestSellersShown: boolean) {
   if (target === "koleksiyon") return catalogHref();
-  if (target === "cok-satanlar") return "/#cok-satanlar";
+  // A hidden or empty best sellers section has no anchor to land on, so the collection takes its place.
+  if (target === "cok-satanlar") return bestSellersShown ? "/#cok-satanlar" : catalogHref();
   return target.startsWith("kategori:") ? catalogHref(target.slice("kategori:".length)) : "";
 }
 
@@ -21,18 +23,22 @@ export async function StorefrontFrame({ children, settings, productId, content }
   productId?: string;
   content?: Awaited<ReturnType<typeof getSiteContent>>;
 }) {
-  const { campaign, assistant } = content ?? await getSiteContent();
+  const { campaign, assistant, bestSellers } = content ?? await getSiteContent();
+  const campaignLive = isCampaignLive(campaign);
+  const bestSellersShown = campaignLive && campaign.target === "cok-satanlar" && bestSellers.active && await hasBestSellers();
   const categories = await listCategories();
   return (
     <div className={`${styles.preview} ${styles.storefront}`}>
       <a className={styles.skip} href="#icerik">İçeriğe geç</a>
-      {isCampaignLive(campaign) && <CampaignBar messages={campaign.messages} href={campaignHref(campaign.target)} color={campaign.color} icon={campaign.icon} />}
+      {campaignLive && <CampaignBar messages={campaign.messages} href={campaignHref(campaign.target, bestSellersShown)} color={campaign.color} icon={campaign.icon} />}
       <header className={styles.header}>
         <div className={styles.headerInner}>
           <SiteMenu settings={settings} categories={categories} />
-          <Link className={styles.wordmark} href="/" aria-label={`${store.fullName} ana sayfa`}>
+          {/* A plain link on purpose: the logo always reloads the home page, also when it is already open. */}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+          <a className={styles.wordmark} href="/" aria-label={`${store.fullName} ana sayfa`}>
             {store.name.toLocaleUpperCase("tr-TR")}<span>{store.subtitle.toLocaleUpperCase("tr-TR")}</span>
-          </Link>
+          </a>
           {settings.whatsapp ? (
             <a className={styles.headerAction} href={`https://wa.me/${settings.whatsapp}`}>WhatsApp’tan yaz</a>
           ) : (
@@ -43,7 +49,10 @@ export async function StorefrontFrame({ children, settings, productId, content }
       {children}
       <footer className={styles.footer}>
         <Link href="/">{store.fullName}</Link>
-        <Link href="/kvkk">KVKK</Link>
+        <nav aria-label="Yardım ve yasal bilgiler">
+          <Link href="/sss">Sık sorulan sorular</Link>
+          {legalPages.map((page) => <Link key={page.href} href={page.href} prefetch={false}>{page.title}</Link>)}
+        </nav>
       </footer>
       {assistant.active && (
         <Assistant

@@ -10,6 +10,18 @@ import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import sharp from "sharp";
 import { applyCatalogQuote, getSiteContent, recordQuoteFailure } from "../src/lib/catalog-store.ts";
+import { evaluatePrice, liveMarkupMillesimal, targetMarkupMillesimal } from "../src/lib/pricing.ts";
+
+// Live markup: a fresh price reads back as its own markup; a group margin adds on the gold content.
+{
+  const quote = 6_291_600;
+  const crafted = evaluatePrice({ weightMilligrams: 4440, purityMillesimal: 585, additionalMillesimal: 300, quoteKurusPerGram: quote });
+  assert.ok(Math.abs(liveMarkupMillesimal(crafted.priceKurus, 4440, 585, quote) - 300) < 0.1);
+  assert.equal(targetMarkupMillesimal(585, 300, 0), 300);
+  const gram = evaluatePrice({ weightMilligrams: 1000, purityMillesimal: 995, additionalMillesimal: 0, quoteKurusPerGram: quote, marginBasisPoints: 300 });
+  assert.ok(Math.abs(liveMarkupMillesimal(gram.priceKurus, 1000, 995, quote) - 29.85) < 0.1);
+  assert.ok(Math.abs(targetMarkupMillesimal(995, 0, 300) - 29.85) < 1e-9);
+}
 
 const probe = createServer();
 probe.listen(0, "127.0.0.1");
@@ -51,7 +63,11 @@ const formWith = (fields: Record<string, string | number>) => {
   return form;
 };
 type PublishedProduct = { id: string; name: string; category: string; priceKurus: number | null; hasPhoto: boolean; photoIds: number[]; bestSellerRank: number | null };
-const products = async (): Promise<PublishedProduct[]> => (await (await get("/api/products")).json()).products;
+// Each call looks like a new visitor, so the 20-a-minute limit on the public list does not trip.
+let visitor = 0;
+const products = async (): Promise<PublishedProduct[]> => (await (await fetch(origin + "/api/products", {
+  headers: { "x-forwarded-for": `10.0.0.${++visitor % 250}` }, signal: AbortSignal.timeout(5000),
+})).json()).products;
 const png = await sharp({ create: { width: 40, height: 40, channels: 3, background: "#c9a14a" } }).png().toBuffer();
 try {
   for (let i=0; i<30; i++) {
@@ -148,9 +164,9 @@ try {
   assert.match(home, /Koleksiyonda ara/);
   assert.match(detail, /Bulunduğun yer/);
   assert.match(detail, /51\.923,20/);
-  assert.match(detail, /22 ayar · 7 g/);
-  assert.match(home, /22 ayar · 7 g/);
-  assert.match(home, /24 ayar · 1 g/);
+  assert.match(detail.replace(/<[^>]+>/g, ""), /22 ayar · 7 g/);
+  assert.match(home.replace(/<[^>]+>/g, ""), /22 ayar · 7 g/);
+  assert.match(home.replace(/<[^>]+>/g, ""), /24 ayar · 1 g/);
   const tabs = [...home.matchAll(/<a[^>]*kategori=[^>]*>([^<]+)<\/a>/g)].map(item=>item[1]);
   for (const tab of ["Gram altın","Sarrafiye grubu","Bilezik","Bileklik","Kelepçe","Küpe","Kolye","Yüzük","Setler"]) assert.ok(tabs.includes(tab), tab);
   assert.doesNotMatch(home, />(?:Alyans|Set|Sarrafiye)</);
@@ -182,6 +198,10 @@ try {
   const publicApi = await (await get("/api/products")).text();
   for (const page of [home, detail, publicApi]) assert.doesNotMatch(page, /ozan/i);
   assert.doesNotMatch(publicApi, /additionalMillesimal/);
+  // One visitor gets 20 product-list calls a minute.
+  const flood = await Promise.all(Array.from({ length: 21 }, () =>
+    fetch(origin + "/api/products", { headers: { "x-forwarded-for": "10.9.9.9" } }).then((response) => response.status)));
+  assert.equal(flood.filter((status) => status === 429).length, 1);
   assert.equal((await products()).find(p=>p.id==="gram-altin")?.priceKurus, 625159);
   assert.equal((await products()).find(p=>p.id==="ceyrek-altin")?.priceKurus, 1009467);
 
@@ -205,12 +225,19 @@ try {
   // Çok satanlar, kampanya, ana sayfa metni ve hazır yanıtlar panelden yönetilir.
   const panelPage = async (section: string) => (await get("/panel?bolum=" + section, true)).text();
   assert.doesNotMatch(home, /id="cok-satanlar"/);
+  // A campaign aimed at best sellers falls back to the collection while that section is missing.
+  const bestCampaign = formWith({ active: "on", target: "cok-satanlar", startsOn: "", endsOn: "", color: "#1d7a46", icon: "kalp" });
+  bestCampaign.append("message", "Çok satan duyurusu");
+  assert.match((await submit(await panelPage("kampanya"), "endsOn", bestCampaign)).headers.get("location") ?? "", /content-saved/);
+  const noBestHome = await (await get("/")).text();
+  assert.ok(noBestHome.includes("Çok satan duyurusu") && !noBestHome.includes('href="/#cok-satanlar"'), "campaign link has no hidden target");
   const addBest = async (productId: string, change: string) => submit(await panelPage("cok-satanlar"), "change", formWith({ id: productId, change }));
   assert.match((await addBest("dugum", "add")).headers.get("location") ?? "", /content-saved/);
   await addBest("isik", "add");
   await addBest("isik", "up");
   const ranked = (await products()).filter(p=>p.bestSellerRank !== null).sort((a,b)=>Number(a.bestSellerRank)-Number(b.bestSellerRank)).map(p=>p.id);
   assert.deepEqual(ranked, ["isik", "dugum"]);
+  assert.ok((await (await get("/")).text()).includes('href="/#cok-satanlar"'), "campaign links to the visible best sellers");
   const campaignForm = await panelPage("kampanya");
   const campaign = formWith({ active: "on", target: "kategori:Setler", startsOn: "", endsOn: "", color: "#1d7a46", icon: "kalp" });
   campaign.append("message", "Test kampanyası"); campaign.append("message", ""); campaign.append("message", "İkinci duyuru");
@@ -346,8 +373,106 @@ try {
   // A falling rate also returns to the target at the next refresh.
   await applyCatalogQuote(634000, "2026-11-30T00:20:01.000Z");
   assert.equal(await currentPrice(), Math.round(7 * 1.216 * 634000));
+  // Online sale in test mode: buy button, test checkout, sold out, delete guard.
+  const revisionOf = (html: string) => Number(html.match(/name="revision" value="(\d+)"/)?.[1]);
+  const deleteFormOf = (html: string) => html.match(/<form[^>]*>(?:(?!<\/form>)[\s\S])*Kalıcı olarak sil[\s\S]*?<\/form>/)?.[0];
+  let saleEditor = await (await get(editorPath, true)).text();
+  const saleFields = {...fields,id,published:"on",onlineSale:"on"};
+  // Profit type: the percentage replaces the millesimal, and switching back restores it.
+  assert.ok(saleEditor.includes('name="profitMode" value="percent"') && saleEditor.includes("Yüzde (%3)"));
+  const toPercent = await submit(saleEditor, "grams", formWith({...fields,id,published:"on",revision:revisionOf(saleEditor),profitMode:"percent"}));
+  assert.match(toPercent.headers.get("location") ?? "", /notice=saved/);
+  assert.equal(await currentPrice(), Math.round(7 * 0.916 * 634000 * 1.03));
+  saleEditor = await (await get(editorPath, true)).text();
+  assert.ok(!saleEditor.includes('name="additional"'), "the percentage hides the millesimal field");
+  const toMillesimal = await submit(saleEditor, "grams", formWith({...fields,id,published:"on",revision:revisionOf(saleEditor),profitMode:"millesimal",features:"Uzunluk: 2,3 cm\n\nÜrün çift olarak satılmaktadır"}));
+  assert.match(toMillesimal.headers.get("location") ?? "", /notice=saved/);
+  // Product details: automatic gold details, the typed lines, and the confirmed service badges.
+  const detailsPage = (await (await get("/urun/" + id)).text()).replace(/<!-- -->/g, "");
+  assert.ok(detailsPage.includes("Ürün özellikleri") && detailsPage.includes("<strong>Uzunluk:</strong> 2,3 cm") && detailsPage.includes("Ürün çift olarak satılmaktadır"));
+  assert.ok(detailsPage.includes("<strong>Altın ayarı:</strong> 22 ayar (916 milyem)") && detailsPage.includes("<strong>Ağırlık:</strong> 7 gram"));
+  assert.ok(["Ücretsiz kargo", "Sigortalı kargo", "Damgalı ve sertifikalı", "14 gün iade"].every((badge) => detailsPage.includes(badge)));
+  assert.equal(await currentPrice(), Math.round(7 * 1.216 * 634000));
+  saleEditor = await (await get(editorPath, true)).text();
+  const badStock = await submit(saleEditor, "grams", formWith({...saleFields,revision:revisionOf(saleEditor),stock:"abc"}));
+  assert.match(badStock.headers.get("location") ?? "", /notice=sale-invalid/);
+  const saleOn = await submit(saleEditor, "grams", formWith({...saleFields,revision:revisionOf(saleEditor),stock:"2"}));
+  assert.match(saleOn.headers.get("location") ?? "", /notice=saved/);
+  let productHtml = await (await get("/urun/" + id)).text();
+  assert.ok(productHtml.includes(`/satin-al/${id}`) && productHtml.includes(">Satın al<"));
+  assert.ok(productHtml.includes("parça"));
+  const cards = await (await get("/?kategori=" + encodeURIComponent(fields.category))).text();
+  assert.ok(cards.includes(`/satin-al/${id}`), "product cards offer buying");
+  // Withdrawal exception: set per product in the panel, shown before payment.
+  const exemptNote = "cayma hakkı kapsamı dışındadır";
+  assert.ok(!productHtml.includes(exemptNote));
+  saleEditor = await (await get(editorPath, true)).text();
+  const exemptOn = await submit(saleEditor, "grams", formWith({...saleFields,revision:revisionOf(saleEditor),stock:"2",withdrawalExempt:"on"}));
+  assert.match(exemptOn.headers.get("location") ?? "", /notice=saved/);
+  const exemptPage = await (await get("/urun/" + id)).text();
+  assert.ok(exemptPage.includes(exemptNote), "product page shows the exception");
+  assert.ok(!exemptPage.includes("14 gün iade") && exemptPage.includes("Uzunluk:"), "no return badge; details kept when the form leaves them out");
+  assert.ok((await (await fetch(origin + "/satin-al/" + id)).text()).includes(exemptNote), "buy step shows the exception");
+  assert.ok((await (await get("/panel?bolum=urunler", true)).text()).includes("Cayma istisnası"), "panel list marks it");
+  const buy = await fetch(origin + "/satin-al/" + id, { redirect: "manual" });
+  assert.equal(buy.status, 200);
+  const buyHtml = await buy.text();
+  assert.ok(buyHtml.includes("Deneme modu") && buyHtml.includes("ödeme alınmaz"));
+  assert.match(buyHtml, /noindex/);
+  const salePanel = await (await get("/panel?bolum=satis", true)).text();
+  assert.ok(salePanel.includes(fields.name) && salePanel.includes("Satışa hazır") && salePanel.includes("Deneme modu"));
+  saleEditor = await (await get(editorPath, true)).text();
+  const listedDelete = deleteFormOf(saleEditor);
+  assert.ok(listedDelete);
+  assert.match((await submit(listedDelete, "id", formWith({ id }))).headers.get("location") ?? "", /notice=delete-listed/);
+  const soldOut = await submit(saleEditor, "grams", formWith({...saleFields,revision:revisionOf(saleEditor),stock:"0"}));
+  assert.match(soldOut.headers.get("location") ?? "", /notice=saved/);
+  productHtml = await (await get("/urun/" + id)).text();
+  assert.ok(productHtml.includes("Stokta yok") && productHtml.includes("En kısa zamanda yenisi gelecektir") && !productHtml.includes(`/satin-al/${id}`));
+  assert.ok(!productHtml.includes("cayma hakkı kapsamı dışındadır"), "unticking removes the exception");
+  // Sold out: stays in the collection as "Stokta yok", without a buy button; gone from the chat list...
+  const soldOutCards = await (await get("/?kategori=" + encodeURIComponent(fields.category))).text();
+  assert.ok(soldOutCards.includes(`/urun/${id}`) && !soldOutCards.includes(`/satin-al/${id}`));
+  assert.ok(soldOutCards.includes("Stokta yok") && soldOutCards.includes("En kısa zamanda yenisi gelecektir"));
+  assert.equal((await products()).some((product) => product.id === id), false);
+  // ...and as a best seller too.
+  saleEditor = await (await get(editorPath, true)).text();
+  const soldOutBest = await submit(saleEditor, "grams", formWith({...saleFields,revision:revisionOf(saleEditor),stock:"0",bestSeller:"on"}));
+  assert.match(soldOutBest.headers.get("location") ?? "", /notice=saved/);
+  const soldOutHome = await (await get("/")).text();
+  assert.ok(soldOutHome.includes(`/urun/${id}`) && !soldOutHome.includes(`/satin-al/${id}`));
+  assert.ok(soldOutHome.includes("En kısa zamanda yenisi gelecektir"));
+  const soldOutBuy = await fetch(origin + "/satin-al/" + id, { redirect: "manual" });
+  assert.equal(soldOutBuy.status, 307);
+  assert.match(soldOutBuy.headers.get("location") ?? "", new RegExp(`/urun/${id}$`));
+  assert.equal((await fetch(origin + "/satin-al/yok-boyle-urun", { redirect: "manual" })).status, 404);
+  // Stock from the product list: + and −, typed count, invalid count, filters kept, sold-out filter.
+  const back = "bolum=urunler&durum=satista&sirala=stok-az";
+  const stockList = await (await get("/panel?" + back, true)).text();
+  assert.ok(stockList.includes(`id="stok-${id}"`) && stockList.includes("Tükendi, vitrinde “Stokta yok”"));
+  assert.ok(stockList.includes("Kâr: ") && stockList.includes(" milyem") && stockList.includes("hedef "), "list shows the live markup");
+  const stockForm = (marker: string) => [...stockList.matchAll(/<form\b[^>]*>[\s\S]*?<\/form>/g)].map((item) => item[0])
+    .find((item) => item.includes(`name="id" value="${id}"`) && item.includes(marker));
+  const plusForm = stockForm('value="+1"');
+  const setForm = stockForm('name="stock"');
+  assert.ok(plusForm && setForm);
+  assert.equal((await submit(plusForm, "change", formWith({ id, change: "+1", back }), false)).status, 303);
+  assert.equal((await (await get(editorPath, true)).text()).match(/name="stock"[^>]*value="(\d+)"/)?.[1], "0", "signed-out stock change is ignored");
+  const plus = await submit(plusForm, "change", formWith({ id, change: "+1", back }));
+  assert.match(plus.headers.get("location") ?? "", new RegExp(`durum=satista.*sirala=stok-az.*notice=stock-saved#stok-${id}$`));
+  assert.ok((await (await get("/urun/" + id)).text()).includes(`/satin-al/${id}`), "restocked product is buyable again");
+  assert.match((await submit(setForm, "stock", formWith({ id, stock: "abc", back }))).headers.get("location") ?? "", /notice=stock-invalid/);
+  assert.match((await submit(setForm, "stock", formWith({ id, stock: "1000", back }))).headers.get("location") ?? "", /notice=stock-invalid/);
+  assert.match((await submit(setForm, "stock", formWith({ id, stock: "4", back }))).headers.get("location") ?? "", /notice=stock-saved/);
+  assert.match((await submit(stockForm('value="-1"') ?? "", "change", formWith({ id, change: "-1", back }))).headers.get("location") ?? "", /notice=stock-saved/);
+  const afterStock = await (await get("/panel?bolum=urunler&durum=satista", true)).text();
+  assert.ok(afterStock.includes("Son 3 parça"), "low stock is flagged");
+  assert.match(await (await get(editorPath, true)).text(), /name="stock"[^>]*value="3"/);
+  assert.ok(!(await (await get("/panel?bolum=urunler&durum=tukenen", true)).text()).includes(`id="stok-${id}"`));
+  assert.ok((await (await get("/panel", true)).text()).includes("Çevrimiçi satış ve stok"));
+
   const afterPublish = await (await get(editorPath, true)).text();
-  const archive = await submit(afterPublish, "grams", formWith({...fields,id,revision:2}));
+  const archive = await submit(afterPublish, "grams", formWith({...fields,id,revision:revisionOf(afterPublish)}));
   assert.match(archive.headers.get("location") ?? "",/notice=saved/);
   assert.equal((await get("/urun/" + id)).status,404);
   assert.equal((await get("/urun-fotografi/" + id)).status,404);
@@ -369,6 +494,7 @@ try {
   assert.match(await (await get("/panel", true)).text(),/Kuyumcu girişi/);
   console.log("Çoklu fotoğraf, çok satanlar, kampanya, ana sayfa metni, hazır yanıtlar ve yönetim çubuğunun vitrinde çıkmadığı doğrulandı.");
   console.log("Panel giriş/çıkış, yetki, fotoğraf, taslak, yayın, form çakışması, kur yazımı sırasında panel kararlılığı ve WhatsApp doğrulandı.");
+  console.log("Çevrimiçi satış: Satın al düğmesi, deneme ödeme sayfası, tükendi durumu ve silme koruması doğrulandı.");
 } finally {
   server.kill("SIGTERM");
   await serverClosed;

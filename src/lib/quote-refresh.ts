@@ -1,5 +1,6 @@
 import { applyCatalogQuote, getQuoteStatus, recordQuoteFailure } from "./catalog-store";
 import { fetchHasAltinSalesQuote } from "./ozan-doviz";
+import { syncIkasQuietly } from "./ikas-sync";
 
 /** One check of the quote source: saves the new prices, or records the failure and throws. */
 export async function refreshPrices() {
@@ -12,6 +13,8 @@ export async function refreshPrices() {
     throw error;
   }
   const result = await applyCatalogQuote(quoteKurusPerGram, startedAt);
+  // New prices reach ikas before anyone can be sent there with the old ones.
+  if (result.updated > 0) await syncIkasQuietly("Kur değişti");
   return { ...result, quoteKurusPerGram, observedAt: startedAt };
 }
 

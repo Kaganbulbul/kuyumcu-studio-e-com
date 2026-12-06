@@ -6,7 +6,7 @@ import { createClient, type Client, type InValue, type Transaction } from "@libs
 import { products } from "./catalog.ts";
 import { defaultCategories } from "./categories.ts";
 import { foldText } from "./catalog-filter.ts";
-import { customMarginCategories, defaultMarginBasisPoints, evaluatePrice, marginFor } from "./pricing.ts";
+import { customMarginCategories, defaultMarginBasisPoints, defaultProfitMode, evaluatePrice, marginFor, type ProfitMode } from "./pricing.ts";
 import { demoPricing } from "./demo-pricing.ts";
 import { defaultSiteContent, type SiteContent } from "./site-content.ts";
 
@@ -22,11 +22,24 @@ export type CatalogProduct = (typeof products)[number] & {
   bestSellerRank: number | null;
   weightMilligrams: number | null;
   purityMillesimal: number | null;
+  /** 1 when the shop sells this product online through ikas. */
+  onlineSale: number;
+  stock: number;
+  /** What ikas last received; null until the first successful sync. */
+  ikasPriceKurus: number | null;
+  ikasListed: number | null;
+  ikasUrl: string | null;
+  ikasError: string | null;
+  /** 1 when the shop's lawyer approved the m. 15/1-a withdrawal exception for this product. */
+  withdrawalExempt: number;
+  /** Product-specific details typed in the panel, one per line ("Uzunluk: 2,3 cm"). */
+  features: string;
 };
 
 type PriceRow = {
   id: string;
   category: string;
+  profitMode: ProfitMode;
   weightMilligrams: number;
   purityMillesimal: number;
   additionalMillesimal: number;
@@ -266,6 +279,47 @@ async function migrate(db: Db) {
       custom_margin_bp INTEGER NOT NULL
     ) STRICT;
   `));
+  // Online sale through ikas: what the shop wants to sell, and what was last sent to ikas.
+  await step(13, (db) => db.exec(`
+    ALTER TABLE products ADD COLUMN online_sale INTEGER NOT NULL DEFAULT 0 CHECK (online_sale IN (0, 1));
+    ALTER TABLE products ADD COLUMN stock INTEGER NOT NULL DEFAULT 0 CHECK (stock >= 0);
+    CREATE TABLE ikas_links (
+      product_id TEXT PRIMARY KEY REFERENCES products(id),
+      ikas_product_id TEXT,
+      ikas_variant_id TEXT,
+      storefront_url TEXT,
+      synced_name TEXT,
+      synced_price_kurus INTEGER,
+      synced_stock INTEGER,
+      synced_for_sale INTEGER NOT NULL DEFAULT 0 CHECK (synced_for_sale IN (0, 1)),
+      synced_at TEXT,
+      error TEXT
+    ) STRICT;
+    CREATE TABLE ikas_sync_runs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      started_at TEXT NOT NULL,
+      mode TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      sent INTEGER NOT NULL,
+      failed INTEGER NOT NULL
+    ) STRICT;
+  `));
+  // Withdrawal exception (Mesafeli Sözleşmeler Yönetmeliği m. 15/1-a), set per product after legal approval.
+  await step(14, (db) => db.exec(`
+    ALTER TABLE products ADD COLUMN withdrawal_exempt INTEGER NOT NULL DEFAULT 0 CHECK (withdrawal_exempt IN (0, 1));
+  `));
+  // Profit per product: the shop-wide percentage or added millesimal. Existing products keep what their group used.
+  await step(15, async (db) => {
+    await db.exec(`
+      ALTER TABLE products ADD COLUMN profit_mode TEXT NOT NULL DEFAULT 'millesimal' CHECK (profit_mode IN ('percent', 'millesimal'));
+    `);
+    await db.run(`UPDATE products SET profit_mode = 'percent' WHERE category IN (${customMarginCategories.map(() => "?").join(", ")})`,
+      ...customMarginCategories);
+  });
+  // Product details shown under "Ürün özellikleri", one per line.
+  await step(16, (db) => db.exec(`
+    ALTER TABLE products ADD COLUMN features TEXT NOT NULL DEFAULT '';
+  `));
   return db;
 }
 
@@ -285,6 +339,8 @@ async function addDemoCatalog(db: Db) {
   );
   const customMargin = await readCustomMargin(db);
   for (const product of products) {
+    // Runs inside older migration steps, before profit_mode exists: step 15 sets it from the group.
+    const profitMode = defaultProfitMode(product.category);
     await db.run(`
       INSERT INTO products (id, name, category, material, description)
       VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING
@@ -295,7 +351,7 @@ async function addDemoCatalog(db: Db) {
     const pricing = demoPricing[product.id];
     if (!pricing) continue;
     const priceKurus = quote ? evaluatePrice({
-      ...pricing, quoteKurusPerGram: quote.rate_kurus, marginBasisPoints: marginFor(product.category, customMargin),
+      ...pricing, quoteKurusPerGram: quote.rate_kurus, marginBasisPoints: marginFor(profitMode, customMargin),
     }).priceKurus : null;
     const { changes } = await db.run(`
       UPDATE products SET weight_mg = ?, purity_millesimal = ?, additional_millesimal = ?, price_kurus = ?
@@ -351,7 +407,12 @@ const publicProductFields = `id, name, category, material, description, price_ku
   (SELECT group_concat(id) FROM (
     SELECT photo.id FROM product_photos AS photo WHERE photo.product_id = products.id ORDER BY photo.position
   )) AS photoList,
-  best_seller_rank AS bestSellerRank, weight_mg AS weightMilligrams, purity_millesimal AS purityMillesimal`;
+  best_seller_rank AS bestSellerRank, weight_mg AS weightMilligrams, purity_millesimal AS purityMillesimal,
+  online_sale AS onlineSale, stock, withdrawal_exempt AS withdrawalExempt, features,
+  (SELECT synced_price_kurus FROM ikas_links WHERE product_id = products.id) AS ikasPriceKurus,
+  (SELECT synced_for_sale FROM ikas_links WHERE product_id = products.id) AS ikasListed,
+  (SELECT storefront_url FROM ikas_links WHERE product_id = products.id) AS ikasUrl,
+  (SELECT error FROM ikas_links WHERE product_id = products.id) AS ikasError`;
 
 function readProduct<T extends CatalogProduct>(row: Row) {
   const { photoList, ...fields } = row;
@@ -364,6 +425,13 @@ export function listCatalogProducts() {
     const rows = await db.all(`SELECT ${publicProductFields} FROM products WHERE published = 1 ORDER BY ${categoryOrder}, rowid`);
     return rows.map((row) => readProduct<CatalogProduct>(row));
   });
+}
+
+/** Whether the home page has a best sellers section to link to (same rule as listBestSellers). */
+export function hasBestSellers() {
+  return withCatalog(async (db) => Boolean(
+    await db.get("SELECT 1 FROM products WHERE published = 1 AND best_seller_rank IS NOT NULL LIMIT 1"),
+  ));
 }
 
 export function listBestSellers(products: CatalogProduct[]) {
@@ -415,7 +483,7 @@ export async function applyCatalogQuote(quoteKurusPerGram: number, observedAt: s
 
     const customMargin = await readCustomMargin(db);
     const rows = await db.all<PriceRow>(`
-      SELECT id, category, weight_mg AS weightMilligrams, purity_millesimal AS purityMillesimal,
+      SELECT id, category, profit_mode AS profitMode, weight_mg AS weightMilligrams, purity_millesimal AS purityMillesimal,
         additional_millesimal AS additionalMillesimal, price_kurus AS priceKurus
       FROM products
       WHERE weight_mg IS NOT NULL AND purity_millesimal IS NOT NULL AND additional_millesimal IS NOT NULL
@@ -430,7 +498,7 @@ export async function applyCatalogQuote(quoteKurusPerGram: number, observedAt: s
         publishedPriceKurus: row.priceKurus ?? undefined,
         recenter,
         quoteKurusPerGram,
-        marginBasisPoints: marginFor(row.category, customMargin),
+        marginBasisPoints: marginFor(row.profitMode, customMargin),
       });
       if (result.priceKurus === row.priceKurus) continue;
       await db.run("UPDATE products SET price_kurus = ? WHERE id = ?", result.priceKurus, row.id);
@@ -459,12 +527,12 @@ export function saveCustomMargin(marginBasisPoints: number) {
     const quote = await db.get<{ rate_kurus: number }>("SELECT rate_kurus FROM quote_state WHERE id = 1");
     if (!quote) return 0;
     const rows = await db.all<PriceRow>(`
-      SELECT id, category, weight_mg AS weightMilligrams, purity_millesimal AS purityMillesimal,
+      SELECT id, category, profit_mode AS profitMode, weight_mg AS weightMilligrams, purity_millesimal AS purityMillesimal,
         additional_millesimal AS additionalMillesimal, price_kurus AS priceKurus
       FROM products
-      WHERE category IN (${customMarginCategories.map(() => "?").join(", ")})
+      WHERE profit_mode = 'percent'
         AND weight_mg IS NOT NULL AND purity_millesimal IS NOT NULL AND additional_millesimal IS NOT NULL
-    `, ...customMarginCategories);
+    `);
     const observedAt = new Date().toISOString();
     let updated = 0;
     for (const row of rows) {
@@ -482,12 +550,13 @@ export function saveCustomMargin(marginBasisPoints: number) {
 }
 
 const adminProductFields = `${publicProductFields}, published, revision,
-  additional_millesimal AS additionalMillesimal, rowid AS addedOrder`;
+  additional_millesimal AS additionalMillesimal, profit_mode AS profitMode, rowid AS addedOrder`;
 
 export type AdminProduct = CatalogProduct & {
   published: number;
   revision: number;
   additionalMillesimal: number | null;
+  profitMode: ProfitMode;
   /** Grows with every added product; used to sort by newest or oldest. */
   addedOrder: number;
 };
@@ -549,6 +618,11 @@ type ProductChanges = {
   description: string;
   published: boolean;
   pricing: Pick<PriceRow, "weightMilligrams" | "purityMillesimal" | "additionalMillesimal"> | null;
+  /** Kept as it was when left out; a new product starts with its group's default. */
+  profitMode?: ProfitMode;
+  /** Kept as it was when left out. */
+  features?: string;
+  sale: { online: boolean; stock: number; withdrawalExempt: boolean };
   photos?: { add: UploadedPhoto[]; remove: number[]; cover: number | null };
 };
 
@@ -559,9 +633,10 @@ export function saveCatalogProduct(id: string | undefined, revision: number, cha
 
     const { pricing } = changes;
     const customMargin = await readCustomMargin(db);
-    const margin = marginFor(changes.category, customMargin);
+    const profitMode = changes.profitMode ?? previous?.profitMode ?? defaultProfitMode(changes.category);
+    const margin = marginFor(profitMode, customMargin);
     const pricingChanged = (pricing?.weightMilligrams ?? null) !== (previous?.weightMilligrams ?? null)
-      || (previous !== undefined && margin !== marginFor(previous.category, customMargin))
+      || (previous !== undefined && margin !== marginFor(previous.profitMode, customMargin))
       || (pricing?.purityMillesimal ?? null) !== (previous?.purityMillesimal ?? null)
       || (pricing?.additionalMillesimal ?? null) !== (previous?.additionalMillesimal ?? null);
     const quote = await db.get<{ rate_kurus: number; observed_at: string }>(
@@ -580,12 +655,14 @@ export function saveCatalogProduct(id: string | undefined, revision: number, cha
     }
     await db.run(`
       UPDATE products SET name = ?, category = ?, material = ?, description = ?, published = ?,
-        weight_mg = ?, purity_millesimal = ?, additional_millesimal = ?, price_kurus = ?, revision = revision + 1
+        weight_mg = ?, purity_millesimal = ?, additional_millesimal = ?, price_kurus = ?,
+        online_sale = ?, stock = ?, withdrawal_exempt = ?, profit_mode = ?, features = ?, revision = revision + 1
       WHERE id = ?
     `,
       changes.name, changes.category, changes.material, changes.description, Number(changes.published),
       pricing?.weightMilligrams ?? null, pricing?.purityMillesimal ?? null,
-      pricing?.additionalMillesimal ?? null, price, productId,
+      pricing?.additionalMillesimal ?? null, price, Number(changes.sale.online), changes.sale.stock,
+      Number(changes.sale.withdrawalExempt), profitMode, changes.features ?? previous?.features ?? "", productId,
     );
     if (changes.photos) await saveProductPhotos(db, productId, previous?.photoIds ?? [], changes.photos);
     if (quote && price !== null && price !== (previous?.priceKurus ?? null)) {
@@ -637,11 +714,30 @@ export async function setProductPublished(id: string, published: boolean) {
   await withCatalog((db) => db.run("UPDATE products SET published = ?, revision = revision + 1 WHERE id = ?", Number(published), id));
 }
 
+/** Sets the stock, or moves it by delta within 0–limit. Returns the new stock, or undefined for an unknown product. */
+export function updateProductStock(id: string, change: { set: number } | { delta: number }, limit: number) {
+  return withCatalog(async (db) => {
+    const { changes } = "set" in change
+      ? await db.run("UPDATE products SET stock = ?, revision = revision + 1 WHERE id = ?", change.set, id)
+      : await db.run("UPDATE products SET stock = MAX(0, MIN(?, stock + ?)), revision = revision + 1 WHERE id = ?", limit, change.delta, id);
+    if (!changes) return undefined;
+    return (await db.get<{ stock: number }>("SELECT stock FROM products WHERE id = ?", id))?.stock;
+  });
+}
+
+/** A product that is, or may still be, on sale in ikas must be taken off sale and synced first. */
 export async function deleteCatalogProduct(id: string) {
-  await withCatalog((db) => db.transaction(async (db) => {
+  return withCatalog((db) => db.transaction(async (db) => {
+    const listed = await db.get(`
+      SELECT 1 FROM products LEFT JOIN ikas_links ON ikas_links.product_id = products.id
+      WHERE products.id = ? AND (products.online_sale = 1 OR ikas_links.synced_for_sale = 1)
+    `, id);
+    if (listed) return "listed" as const;
+    await db.run("DELETE FROM ikas_links WHERE product_id = ?", id);
     await db.run("DELETE FROM product_photos WHERE product_id = ?", id);
     await db.run("DELETE FROM price_history WHERE product_id = ?", id);
     await db.run("DELETE FROM products WHERE id = ?", id);
+    return "deleted" as const;
   }));
 }
 
@@ -799,4 +895,74 @@ export async function recordLoginFailure(key: string) {
 
 export async function clearLoginFailures(key: string) {
   await withCatalog((db) => db.run("DELETE FROM login_failures WHERE key = ?", key));
+}
+
+/** A product the sync engine looks at: on sale now, or still on sale in ikas from an earlier sync. */
+export type IkasCandidate = {
+  id: string; name: string; description: string; category: string;
+  published: number; onlineSale: number; stock: number; priceKurus: number | null;
+  ikasProductId: string | null; ikasVariantId: string | null;
+  syncedName: string | null; syncedPriceKurus: number | null; syncedStock: number | null;
+  syncedForSale: number | null; error: string | null;
+};
+
+export function listIkasCandidates() {
+  return withCatalog((db) => db.all<IkasCandidate>(`
+    SELECT products.id, name, description, category, published, online_sale AS onlineSale, stock,
+      price_kurus AS priceKurus, ikas_product_id AS ikasProductId, ikas_variant_id AS ikasVariantId,
+      synced_name AS syncedName, synced_price_kurus AS syncedPriceKurus, synced_stock AS syncedStock,
+      synced_for_sale AS syncedForSale, error
+    FROM products LEFT JOIN ikas_links ON ikas_links.product_id = products.id
+    WHERE products.online_sale = 1 OR ikas_links.synced_for_sale = 1
+    ORDER BY ${categoryOrder}, products.rowid
+  `));
+}
+
+export type IkasSent = {
+  ikasProductId: string; ikasVariantId: string; storefrontUrl: string | null;
+  name: string; priceKurus: number | null; stock: number; forSale: boolean; at: string;
+};
+
+export async function saveIkasSent(productId: string, sent: IkasSent) {
+  await withCatalog((db) => db.run(`
+    INSERT INTO ikas_links (product_id, ikas_product_id, ikas_variant_id, storefront_url, synced_name,
+      synced_price_kurus, synced_stock, synced_for_sale, synced_at, error)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+    ON CONFLICT(product_id) DO UPDATE SET ikas_product_id = excluded.ikas_product_id,
+      ikas_variant_id = excluded.ikas_variant_id, storefront_url = excluded.storefront_url,
+      synced_name = excluded.synced_name, synced_price_kurus = excluded.synced_price_kurus,
+      synced_stock = excluded.synced_stock, synced_for_sale = excluded.synced_for_sale,
+      synced_at = excluded.synced_at, error = NULL
+  `, productId, sent.ikasProductId, sent.ikasVariantId, sent.storefrontUrl, sent.name,
+    sent.priceKurus, sent.stock, Number(sent.forSale), sent.at));
+}
+
+/** Keeps what ikas last received, so the storefront keeps comparing against the real ikas price. */
+export async function saveIkasError(productId: string, error: string) {
+  await withCatalog((db) => db.run(`
+    INSERT INTO ikas_links (product_id, error) VALUES (?, ?)
+    ON CONFLICT(product_id) DO UPDATE SET error = excluded.error
+  `, productId, error.slice(0, 300)));
+}
+
+const ikasRunsKept = 200;
+
+export async function recordIkasRun(run: { startedAt: string; mode: string; reason: string; sent: number; failed: number }) {
+  await withCatalog(async (db) => {
+    await db.run("INSERT INTO ikas_sync_runs (started_at, mode, reason, sent, failed) VALUES (?, ?, ?, ?, ?)",
+      run.startedAt, run.mode, run.reason, run.sent, run.failed);
+    await db.run("DELETE FROM ikas_sync_runs WHERE id <= (SELECT max(id) FROM ikas_sync_runs) - ?", ikasRunsKept);
+  });
+}
+
+export function listIkasRuns(limit: number) {
+  return withCatalog((db) => db.all<{ id: number; startedAt: string; mode: string; reason: string; sent: number; failed: number }>(`
+    SELECT id, started_at AS startedAt, mode, reason, sent, failed FROM ikas_sync_runs ORDER BY id DESC LIMIT ?
+  `, limit));
+}
+
+export function listIkasLinks() {
+  return withCatalog((db) => db.all<{ productId: string; syncedAt: string | null }>(
+    "SELECT product_id AS productId, synced_at AS syncedAt FROM ikas_links",
+  ));
 }

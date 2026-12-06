@@ -11,7 +11,10 @@
     "prices": "node --experimental-strip-types scripts/refresh-prices.mts 600",
     "demo": "node --experimental-strip-types scripts/build-protected-demo.mts",
     "test:panel": "node --experimental-strip-types scripts/test-panel.mts",
-    "test:chat": "node --experimental-strip-types scripts/test-chat.mts"
+    "test:chat": "node --experimental-strip-types scripts/test-chat.mts",
+    "deploy": "node scripts/netlify-deploy.mjs",
+    "test:ikas": "node --experimental-strip-types scripts/test-ikas.mts",
+    "test:ux": "node --experimental-strip-types scripts/test-ux.mts"
   },
   "dependencies": {
     "@libsql/client": "^0.15.15",

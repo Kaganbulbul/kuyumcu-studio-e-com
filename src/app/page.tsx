@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { connection } from "next/server";
@@ -10,6 +11,9 @@ import { StorefrontFrame } from "@/components/storefront-frame";
 import styles from "@/components/storefront.module.css";
 import { catalogHref, readCatalogFilter } from "@/lib/catalog-filter";
 import { getQuoteStatus, getShopSettings, getSiteContent, listBestSellers, listCatalogProducts, listCategories } from "@/lib/catalog-store";
+
+// Category and search filters (?kategori=, ?q=) all point to the one home page.
+export const metadata: Metadata = { alternates: { canonical: "/" } };
 
 export default async function Home({ searchParams }: PageProps<"/">) {
   await connection();
@@ -34,7 +38,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
           <div className={styles.heroVisual}>
             <Image
               src={hero.imageId === null ? "/tasarim/antrasit.webp" : `/vitrin-gorseli/${hero.imageId}`}
-              alt={hero.imageId === null ? "Koyu taş üzerinde altın yüzükler" : ""}
+              alt={hero.imageId === null ? "Koyu taş üzerinde altın yüzükler" : hero.imageAlt}
               fill
               preload
               sizes="(max-width: 760px) calc(100vw - 32px), (max-width: 1320px) 58vw, 765px"

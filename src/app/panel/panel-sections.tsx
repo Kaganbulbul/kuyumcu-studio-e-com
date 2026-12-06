@@ -4,6 +4,7 @@ import { shopNotice } from "@/lib/chat-engine";
 import { isNoticeConfigured } from "@/lib/whatsapp-notify";
 import { categoryNameLimit, listCategoryCounts, listPriceChanges, listRequests, type AdminProduct, type ShopSettings } from "@/lib/catalog-store";
 import { formatPrice } from "@/lib/format-price";
+import { isLowStock, lowStockLimit, purchaseState } from "@/lib/purchase";
 import { customMarginCategories, evaluatePrice, toleranceMillesimal } from "@/lib/pricing";
 import {
   assistantReplyLimit, campaignIcons, campaignMessageLimit, campaignTargets, isCampaignLive,
@@ -34,6 +35,14 @@ export function OverviewSection({ products, settings, content }: { products: Adm
     published.some((product) => product.priceKurus === null) && { text: "Fiyatı olmayan ürünleri tamamla", href: "/panel?bolum=urunler&durum=fiyatsiz" },
   ].filter((item) => item !== false);
 
+  const selling = products.filter((product) => product.onlineSale);
+  const soldOut = selling.filter((product) => purchaseState(product) === "sold-out");
+  const low = selling.filter(isLowStock).sort((a, b) => a.stock - b.stock);
+  const waiting = selling.filter((product) => purchaseState(product) === "waiting");
+  const sellableStock = selling.filter((product) => product.priceKurus !== null);
+  const stockValue = sellableStock.reduce((sum, product) => sum + (product.priceKurus ?? 0) * product.stock, 0);
+  const alerts = [...soldOut, ...low];
+
   return (
     <>
       <section className={styles.card} aria-labelledby="overview-title">
@@ -45,10 +54,47 @@ export function OverviewSection({ products, settings, content }: { products: Adm
           <div><dt>Kampanya</dt><dd>{isCampaignLive(content.campaign) ? "Yayında" : "Kapalı"}</dd></div>
         </dl>
       </section>
+      <section className={styles.card} aria-labelledby="stock-title">
+        <div className={styles.cardTop}>
+          <h2 id="stock-title">Çevrimiçi satış ve stok</h2>
+          <Link className={styles.secondary} href="/panel?bolum=urunler&durum=satista&sirala=stok-az">Stoğu yönet</Link>
+        </div>
+        <dl className={styles.facts}>
+          <div><dt>Çevrimiçi satışta</dt><dd>{selling.length}</dd></div>
+          <div><dt>Satışa hazır</dt><dd>{selling.filter((product) => purchaseState(product) === "ready").length}</dd></div>
+          <div><dt>Toplam stok</dt><dd>{sellableStock.reduce((sum, product) => sum + product.stock, 0).toLocaleString("tr-TR")} adet</dd></div>
+          <div data-tone={low.length ? "warn" : undefined}><dt>Az kalan (≤{lowStockLimit})</dt><dd>{low.length}</dd></div>
+          <div data-tone={soldOut.length ? "bad" : undefined}><dt>Tükenen</dt><dd>{soldOut.length}</dd></div>
+          <div data-tone={waiting.length ? "warn" : undefined}><dt>ikas’a gönderilecek</dt><dd>{waiting.length}</dd></div>
+        </dl>
+        <p className={styles.hint}>Stok değeri, güncel vitrin fiyatıyla: <strong>{formatPrice(stockValue)}</strong>. Kur değiştikçe bu tutar da değişir.</p>
+        {alerts.length > 0 ? (
+          <>
+            <h3 className={styles.subTitle}>Stok uyarıları</h3>
+            <ul className={styles.list}>
+              {alerts.slice(0, 8).map((product) => (
+                <li key={product.id} data-alert={purchaseState(product) === "sold-out" ? "bad" : "warn"}>
+                  <Thumb product={product} />
+                  <div className={styles.listText}>
+                    <strong>{product.name}</strong>
+                    <p>{purchaseState(product) === "sold-out" ? "Tükendi, vitrinde “Stokta yok”" : `Son ${product.stock} parça`} · {product.category}</p>
+                  </div>
+                  <div className={styles.rowActions}>
+                    <Link className={styles.secondary} href={`/panel?bolum=urunler&durum=${purchaseState(product) === "sold-out" ? "tukenen" : "az-kalan"}#stok-${product.id}`} aria-label={`${product.name} stoğunu güncelle`}>Stok ekle</Link>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            {alerts.length > 8 && <p className={styles.hint}><Link href="/panel?bolum=urunler&durum=az-kalan">Tüm uyarıları gör ({alerts.length})</Link></p>}
+          </>
+        ) : selling.length > 0 && <p className={styles.hint}>Stokta azalan ürün yok.</p>}
+      </section>
       <section className={styles.card}>
         <h2>Sık kullanılanlar</h2>
         <div className={styles.quick}>
           <Link href="/panel?urun=yeni">Ürün ekle</Link>
+          <Link href="/panel?bolum=urunler&sirala=stok-az">Stok güncelle</Link>
+          <Link href="/panel?bolum=satis">ikas eşitleme</Link>
           <Link href="/panel?bolum=kampanya">Kampanya yaz</Link>
           <Link href="/panel?bolum=cok-satanlar">Çok satanları sırala</Link>
           <Link href="/panel?bolum=vitrin">Ana sayfa metni</Link>
@@ -172,6 +218,8 @@ export function HeroSection({ hero }: { hero: HeroContent }) {
           <Image unoptimized className={styles.heroImage} src={hero.imageId === null ? "/tasarim/antrasit.webp" : `/vitrin-gorseli/${hero.imageId}`} alt="Ana sayfadaki büyük fotoğraf" width={300} height={200} />
           <ImagePicker byteLimit={photoByteLimit} />
           <p className={styles.hint}>Yatay fotoğraf seçin. En fazla 8 MB.</p>
+          <label>Fotoğraf açıklaması<input name="imageAlt" defaultValue={hero.imageAlt} maxLength={120} placeholder="Örneğin: Vitrinde altın bilezikler" aria-describedby="hero-alt-help" /></label>
+          <p id="hero-alt-help" className={styles.hint}>Görme engelli ziyaretçilere ve Google’a fotoğrafta ne olduğunu anlatır.</p>
           {hero.imageId !== null && <label className={styles.check}><input name="removeImage" type="checkbox" />İlk fotoğrafa dön</label>}
         </fieldset>
         <SubmitButton>Ana sayfayı kaydet</SubmitButton>
@@ -321,10 +369,10 @@ export async function PriceSection({ margin, rateKurus }: { margin: number; rate
   return (
     <>
     <section className={styles.card}>
-      <div className={styles.cardTop}><h2>Gram altın ve sarrafiye kâr payı</h2><p className={styles.badges}><span>{`Şu an ${percent(margin)}`}</span></p></div>
+      <div className={styles.cardTop}><h2>Yüzde kâr payı</h2><p className={styles.badges}><span>{`Şu an ${percent(margin)}`}</span></p></div>
       <p className={styles.hint}>
-        {customMarginCategories.join(" ve ")} gruplarındaki ürünlerin fiyatı, has altın kuruyla hesaplanan baz fiyatın üzerine bu oran eklenerek bulunur.
-        İşçilikli ürünlere yüzde eklenmez: fiyatları gram × (ayar + ek milyem) × has altın kurudur, kâr ek milyemle belirlenir.
+        Ürün formunda kâr türü “Yüzde” seçili ürünlerin fiyatı, has altın kuruyla hesaplanan baz fiyatın üzerine bu oran eklenerek bulunur.
+        Yeni kurulumda {customMarginCategories.join(" ve ")} grupları yüzdeyle başlar. “Ek milyem” seçili ürünlere yüzde eklenmez: fiyatları gram × (ayar + ek milyem) × has altın kurudur.
       </p>
       <form action={saveMargin} className={styles.form}>
         <label>Kâr payı (%)
@@ -332,7 +380,7 @@ export async function PriceSection({ margin, rateKurus }: { margin: number; rate
             required maxLength={6} pattern="\s*%?\s*\d{1,2}([.,]\d{1,2})?\s*" aria-describedby="margin-help" />
         </label>
         <p id="margin-help" className={styles.hint}>
-          0 ile 20 arasında yazın, örneğin 3 veya 2,5. Kaydettiğinizde bu iki gruptaki fiyatlar güncel kurla hemen yeniden hesaplanır.
+          0 ile 20 arasında yazın, örneğin 3 veya 2,5. Kaydettiğinizde yüzdeli ürünlerin fiyatları güncel kurla hemen yeniden hesaplanır.
           Kur her ziyarette okunur. Fiyat hedeften {toleranceMillesimal} milyemden fazla saparsa hemen, değilse 10 dakikalık yenilemede güncellenir.
           {example !== null && <> Şu anki oranla 1 gram 24 ayar (995) altın: {formatPrice(example)}.</>}
         </p>

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
@@ -12,8 +13,31 @@ import { catalogHref } from "@/lib/catalog-filter";
 import { getCatalogProduct, getShopSettings, listRelatedProducts } from "@/lib/catalog-store";
 import { formatPrice } from "@/lib/format-price";
 import { formatSpecs } from "@/lib/format-specs";
+import { SpecText } from "@/components/spec-text";
+import { ProductDetails } from "@/components/product-details";
 import { productPhotoUrl } from "@/lib/photo-url";
 import { productWhatsApp } from "@/lib/whatsapp";
+import { isLowStock, purchaseState, restockNote } from "@/lib/purchase";
+import { store } from "@/lib/catalog";
+import { sharePreview } from "@/lib/seo";
+import { withdrawalExemptNote } from "@/lib/legal";
+
+export async function generateMetadata({ params }: PageProps<"/urun/[id]">): Promise<Metadata> {
+  const { id } = await params;
+  const product = await getCatalogProduct(id);
+  if (!product) return {};
+  const path = `/urun/${encodeURIComponent(product.id)}`;
+  // Prices move with the gold rate, so they stay out of descriptions that search engines keep for days.
+  const description = [product.material, formatSpecs(product), product.description].filter(Boolean).join(". ").slice(0, 160);
+  const preview = sharePreview(product.name, description, product.hasPhoto ? `/paylasim-gorseli?urun=${encodeURIComponent(product.id)}` : undefined);
+  return {
+    title: `${product.name} · ${store.fullName}`,
+    description,
+    alternates: { canonical: path },
+    ...preview,
+    openGraph: { ...preview.openGraph, url: path },
+  };
+}
 
 export default async function ProductPage({ params }: PageProps<"/urun/[id]">) {
   const { id } = await params;
@@ -33,6 +57,11 @@ export default async function ProductPage({ params }: PageProps<"/urun/[id]">) {
     small: productPhotoUrl(product.id, photo, true),
   }));
   const related = await listRelatedProducts(product.id, product.category);
+  const sale = purchaseState(product);
+  // WhatsApp is the main action unless the product can be bought online.
+  const askClass = sale === "ready" || sale === "waiting" ? styles.outline : styles.primary;
+  const ask = contact ? <a className={askClass} href={contact}>WhatsApp’tan sor</a>
+    : <Link className={askClass} href="/#iletisim">Mağaza iletişimi</Link>;
 
   return (
     <StorefrontFrame settings={settings} productId={product.id}>
@@ -59,13 +88,35 @@ export default async function ProductPage({ params }: PageProps<"/urun/[id]">) {
           <div className={styles.detailText}>
             <h1>{product.name}</h1>
             {product.material && <p className={styles.detailMaterial}>{product.material}</p>}
-            {specs && <p className={styles.detailSpecs}>{specs}</p>}
+            {specs && <p className={styles.detailSpecs}><SpecText text={specs} /></p>}
             <p className={styles.detailPrice}>
               {price}
             </p>
             {product.description && <p className={styles.detailDescription}>{product.description}</p>}
-            {contact ? <a className={styles.primary} href={contact}>WhatsApp’tan sor</a> :
-              <Link className={styles.primary} href="/#iletisim">Mağaza iletişimi</Link>}
+            {sale === "sold-out" && (
+              <>
+                <p className={`${styles.inStock} ${styles.inStockDetail} ${styles.outOfStock}`}>
+                  <span className={styles.inStockDot} aria-hidden="true" />Stokta yok
+                </p>
+                <p className={styles.stockNote}>{restockNote}</p>
+              </>
+            )}
+            {sale !== "sold-out" && (
+              <p className={`${styles.inStock} ${styles.inStockDetail}`}>
+                <span className={styles.inStockDot} aria-hidden="true" />Stokta
+                {isLowStock(product) && <span className={styles.inStockLow}> · Son <strong>{product.stock}</strong> parça</span>}
+              </p>
+            )}
+            {Boolean(product.withdrawalExempt) && (
+              <p className={styles.exemptNote} role="note">{withdrawalExemptNote} <Link href="/iade-ve-teslimat">İade ve teslimat</Link></p>
+            )}
+            {sale === "ready" || sale === "waiting" ? (
+              <div className={styles.buyActions}>
+                <Link className={styles.primary} href={`/satin-al/${product.id}`} prefetch={false}>Satın al</Link>
+                {ask}
+              </div>
+            ) : ask}
+            <ProductDetails product={product} />
             <p className={styles.detailLegal}>Bize yazmadan önce <Link href="/kvkk">KVKK aydınlatma metnini</Link> okuyabilirsin.</p>
           </div>
         </section>

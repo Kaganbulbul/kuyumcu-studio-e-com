@@ -1,28 +1,22 @@
 import type { Metadata } from "next";
-import { connection } from "next/server";
-import { StorefrontFrame } from "@/components/storefront-frame";
-import styles from "@/components/storefront.module.css";
-import { getShopSettings } from "@/lib/catalog-store";
-import { kvkkDraftNotice, kvkkSections } from "@/lib/kvkk";
+import { LegalDocument, legalMetadata } from "@/components/legal-document";
+import { kvkkSections } from "@/lib/kvkk";
 
-export const metadata: Metadata = { title: "KVKK aydınlatma metni · Altınyuva Kuyumculuk & Mücevherat" };
+export const metadata: Metadata = legalMetadata("KVKK aydınlatma metni", "/kvkk");
 
-export default async function KvkkPage() {
-  await connection();
-  const settings = await getShopSettings();
+// Real customer data is processed only on the live install in Turkey (KUYUMCU_TR_HOSTING = provider name).
+// Without it the text describes the representative demo on Netlify and Turso.
+export default function KvkkPage() {
+  const trHosting = process.env.KUYUMCU_TR_HOSTING?.trim();
+  const hosting = trHosting
+    ? `Türkiye’deki sunucularda barındırma hizmeti veren ${trHosting} ile paylaşılır`
+    : "barındırma hizmeti sağlayıcısı Netlify (ABD) ve veritabanı hizmeti sağlayıcısı Turso (sunucu konumu İrlanda) ile paylaşılır";
   return (
-    <StorefrontFrame settings={settings}>
-      <main id="icerik" className={styles.legal}>
-        <h1>KVKK aydınlatma metni</h1>
-        <p className={styles.legalNotice} role="note">{kvkkDraftNotice}</p>
-        {kvkkSections(settings, "barındırma hizmeti sağlayıcısıyla paylaşılır", true).map(({ title, paragraphs, items }) => (
-          <section key={title}>
-            <h2>{title}</h2>
-            {paragraphs?.map((text) => <p key={text}>{text}</p>)}
-            {items && <ul>{items.map((text) => <li key={text}>{text}</li>)}</ul>}
-          </section>
-        ))}
-      </main>
-    </StorefrontFrame>
+    <LegalDocument
+      title="KVKK aydınlatma metni"
+      sections={(settings) => kvkkSections(settings, hosting, {
+        keepsRequests: true, sellsOnline: true, abroad: trHosting ? "whatsapp" : "hosting",
+      })}
+    />
   );
 }

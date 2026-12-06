@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { headers } from "next/headers";
 import { clearLoginFailures, countLoginFailures, recordLoginFailure } from "@/lib/catalog-store";
+import { visitorIp } from "@/lib/rate-limit";
 
 // Short passwords are easy to guess, so each visitor gets a limited number of tries.
 const windowMs = 15 * 60 * 1000;
@@ -12,10 +12,7 @@ export function samePassword(candidate: string, expected: string) {
 }
 
 async function visitorKey(scope: string) {
-  const list = await headers();
-  // Vercel sets x-forwarded-for itself; locally there is no proxy in front.
-  const ip = list.get("x-forwarded-for")?.split(",")[0]?.trim() || list.get("x-real-ip") || "local";
-  return `${scope}:${ip}`;
+  return `${scope}:${await visitorIp()}`;
 }
 
 /** Runs the password check unless this visitor failed too often recently. */

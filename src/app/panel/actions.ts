@@ -5,7 +5,9 @@ import { redirect } from "next/navigation";
 import {
   addCategory, categoryNameLimit, changeBestSeller, deleteCatalogProduct, deleteCategory, deleteRequest, deleteSiteImage, getShopSettings,
   getSiteContent, listCategories, productPhotoLimit, saveCatalogProduct, saveCustomMargin, saveShopSettings, saveSiteContent, saveSiteImage, setProductPublished,
+  updateProductStock,
 } from "@/lib/catalog-store";
+import { stockLimit } from "@/lib/purchase";
 import { foldText } from "@/lib/catalog-filter";
 import { marginLimitBasisPoints } from "@/lib/pricing";
 import { newCategoryOption } from "@/lib/categories";
@@ -14,7 +16,11 @@ import { isPanelSignedIn, signInToPanel, signOutOfPanel } from "@/lib/panel-auth
 import { guardedSignIn } from "@/lib/login-guard";
 import { photoByteLimit, prepareProductPhoto, prepareSiteImage } from "@/lib/photo-upload";
 import { notifyShop } from "@/lib/whatsapp-notify";
+import { syncIkas, syncIkasQuietly } from "@/lib/ikas-sync";
 import { assistantReplyLimit, campaignIcons, campaignMessageLimit, campaignTargets } from "@/lib/site-content";
+
+/** At most this many lines under "Ürün özellikleri". */
+const featureLineLimit = 20;
 
 function text(form: FormData, name: string) {
   const field = form.get(name);
@@ -110,6 +116,7 @@ export async function saveMargin(form: FormData) {
     redirect("/panel?bolum=fiyat&notice=margin-invalid");
   }
   await saveCustomMargin(marginBasisPoints);
+  await syncIkasQuietly("Kâr payı değişti");
   refreshStorefront();
   redirect("/panel?bolum=fiyat&notice=margin-saved");
 }
@@ -135,12 +142,22 @@ export async function saveProduct(form: FormData) {
   const description = text(form, "description");
   const grams = text(form, "grams").replace(",", ".");
   const purity = text(form, "purity");
-  const additional = text(form, "additional");
-  const hasInputs = Boolean(grams || purity || additional);
+  // Left out, the product keeps its profit type. The percentage adds no millesimal; the shop-wide rate does the work.
+  const profitField = text(form, "profitMode");
+  const profitMode = profitField === "percent" || profitField === "millesimal" ? profitField : undefined;
+  const additional = profitMode === "percent" ? "0" : text(form, "additional");
+  const hasInputs = Boolean(grams || purity || (profitMode !== "percent" && additional));
   const [wholeGrams, decimals = ""] = grams.split(".");
   const weightMilligrams = Number(wholeGrams) * 1000 + Number(decimals.padEnd(3, "0"));
   const purityMillesimal = Number(purity);
   const additionalMillesimal = Number(additional);
+  // One detail per line; blank lines dropped. Left out of the form, the saved details stay.
+  const featureLines = text(form, "features").split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const features = form.has("features") ? featureLines.join("\n") : undefined;
+  const onlineSale = form.has("onlineSale");
+  const withdrawalExempt = form.has("withdrawalExempt");
+  const stockText = text(form, "stock") || "0";
+  const stock = Number(stockText);
 
   if (category === newCategoryOption) {
     const created = categoryName(text(form, "newCategory"));
@@ -148,6 +165,9 @@ export async function saveProduct(form: FormData) {
     // Picking an existing name again reuses that category.
     category = (await addCategory(created)) ?? (await listCategories()).find((existing) => foldText(existing) === foldText(created)) ?? "";
     refreshStorefront();
+  }
+  if (featureLines.length > featureLineLimit || featureLines.some((line) => line.length > 160)) {
+    redirect(editor + "notice=features-invalid#urun-formu");
   }
   if (!name || name.length > 100 || !(await listCategories()).includes(category) || material.length > 120 ||
       description.length > 1200 || !Number.isSafeInteger(revision) || revision < 0) {
@@ -160,34 +180,73 @@ export async function saveProduct(form: FormData) {
   )) {
     redirect(editor + "notice=pricing#urun-formu");
   }
+  if (!/^\d{1,3}$/.test(stockText) || (onlineSale && !hasInputs)) {
+    redirect(editor + "notice=sale-invalid#urun-formu");
+  }
 
   let savedId;
   try {
     savedId = await saveCatalogProduct(id, revision, {
       name, category, material, description, photos: await readPhotos(form), published: form.has("published"),
-      pricing: hasInputs ? { weightMilligrams, purityMillesimal, additionalMillesimal } : null,
+      pricing: hasInputs ? { weightMilligrams, purityMillesimal, additionalMillesimal } : null, profitMode, features,
+      sale: { online: onlineSale, stock, withdrawalExempt },
     });
   } catch {
     redirect(editor + "notice=photo#urun-formu");
   }
   if (!savedId) redirect(editor + "notice=conflict#urun-formu");
   await changeBestSeller(savedId, form.has("bestSeller") ? "add" : "remove");
+  await syncIkasQuietly("Ürün kaydedildi");
   refreshStorefront();
   redirect(`/panel?urun=${savedId}&notice=saved#urun-formu`);
+}
+
+// List actions return to the same section with the same filters. Only known parameters are kept.
+const listSections = new Set(["urunler", "ozet", "satis"]);
+const listFilters = ["ara", "kategori", "durum", "sirala"];
+
+function listPath(form: FormData, notice: string, anchor = "") {
+  const from = new URLSearchParams(text(form, "back"));
+  const section = from.get("bolum") ?? "";
+  const next = new URLSearchParams({ bolum: listSections.has(section) ? section : "urunler" });
+  for (const name of listFilters) {
+    const value = from.get(name);
+    if (value && value.length <= 80) next.set(name, value);
+  }
+  next.set("notice", notice);
+  return `/panel?${next}${anchor}`;
 }
 
 export async function togglePublished(form: FormData) {
   await requirePanel();
   await setProductPublished(productId(form), text(form, "published") === "1");
+  await syncIkasQuietly("Yayın durumu değişti");
   refreshStorefront();
-  redirect("/panel?bolum=urunler&notice=published");
+  redirect(listPath(form, "published"));
+}
+
+/** Sets the stock ("stock" field) or moves it by one ("change" is +1 or -1). */
+export async function changeStock(form: FormData) {
+  await requirePanel();
+  const id = productId(form);
+  const change = text(form, "change");
+  const value = text(form, "stock");
+  let update: { set: number } | { delta: number };
+  if (change === "+1" || change === "-1") update = { delta: Number(change) };
+  else if (/^\d{1,3}$/.test(value) && Number(value) <= stockLimit) update = { set: Number(value) };
+  else redirect(listPath(form, "stock-invalid", `#stok-${id}`));
+  if (await updateProductStock(id, update, stockLimit) === undefined) redirect(listPath(form, "stock-invalid"));
+  await syncIkasQuietly("Stok değişti");
+  refreshStorefront();
+  redirect(listPath(form, "stock-saved", `#stok-${id}`));
 }
 
 export async function deleteProduct(form: FormData) {
   await requirePanel();
-  await deleteCatalogProduct(productId(form));
+  const id = productId(form);
+  if (await deleteCatalogProduct(id) === "listed") redirect(`/panel?urun=${id}&notice=delete-listed`);
   refreshStorefront();
-  redirect("/panel?bolum=urunler&notice=deleted");
+  redirect(text(form, "back") ? listPath(form, "deleted") : "/panel?bolum=urunler&notice=deleted");
 }
 
 export async function updateBestSeller(form: FormData) {
@@ -231,9 +290,9 @@ export async function saveCampaign(form: FormData) {
 
 export async function saveHero(form: FormData) {
   await requirePanel();
-  const [kicker, title, emphasis, description, button] = ["kicker", "title", "emphasis", "description", "button"]
+  const [kicker, title, emphasis, description, button, imageAlt] = ["kicker", "title", "emphasis", "description", "button", "imageAlt"]
     .map((name) => text(form, name));
-  if (!title || kicker.length > 60 || title.length > 60 || emphasis.length > 60 || description.length > 300 ||
+  if (!title || kicker.length > 60 || title.length > 60 || emphasis.length > 60 || description.length > 300 || imageAlt.length > 120 ||
       !button || button.length > 40) {
     redirect("/panel?bolum=vitrin&notice=content-invalid");
   }
@@ -248,7 +307,7 @@ export async function saveHero(form: FormData) {
       redirect("/panel?bolum=vitrin&notice=photo");
     }
   }
-  await saveSiteContent("hero", { kicker, title, emphasis, description, button, imageId });
+  await saveSiteContent("hero", { kicker, title, emphasis, description, button, imageId, imageAlt });
   if (previous !== null && previous !== imageId) await deleteSiteImage(previous);
   refreshStorefront();
   redirect("/panel?bolum=vitrin&notice=content-saved");
@@ -285,4 +344,16 @@ export async function sendTestNotice() {
   await requirePanel();
   const status = await notifyShop((await getShopSettings()).whatsapp, "Deneme ziyaretçisi", "deneme ürünü");
   redirect(`/panel?bolum=talepler&notice=notice-${status}`);
+}
+
+export async function syncOnlineSale() {
+  await requirePanel();
+  let result;
+  try {
+    result = await syncIkas("Panelden eşitlendi");
+  } catch {
+    redirect("/panel?bolum=satis&notice=sync-failed");
+  }
+  refreshStorefront();
+  redirect(`/panel?bolum=satis&notice=${result.failed ? "sync-partial" : "synced"}`);
 }

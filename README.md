@@ -18,6 +18,7 @@ npm run lint
 npm run build
 npm run test:panel
 npm run test:chat
+npm run test:ikas
 ```
 Üretim sunucusu: `npm run start -- --hostname 127.0.0.1 --port 3100`.
 
@@ -40,7 +41,7 @@ node --experimental-strip-types scripts/setup-panel.mts
 
 Yerel önizlemede [kuyumcu panelini](http://localhost:3100/panel) aç ve `.data/panel-password` içindeki parolayı kullan. Komut mevcut parolayı korur. Parola yeni oluşturulduysa önizlemeyi yeniden başlat. Panelde ürün, fotoğraf ve fiyat girdileri düzenlenebilir, ürün taslakta tutulabilir veya yayımlanabilir. Mağaza iletişimi bölümünde WhatsApp numarasını ülke koduyla, site adresini HTTPS ile gir. Site adresi eklenirse WhatsApp mesajına ürünün bağlantısı da eklenir.
 
-Panel bölümleri: Özet, Ürünler (arama, süzme, hızlı yayın, ürün başına 6 fotoğraf, silme), Kategoriler (ekleme, içinde ürün olmayanı silme; ürün formunda “Yeni kategori ekle” seçeneği), Çok satanlar (seçim ve sıra), Kampanya (üst şerit, tarih aralığı), Ana sayfa (giriş metni ve fotoğrafı), WhatsApp yanıtları, Mağaza bilgileri (adres, telefon, WhatsApp, Instagram), Kur ve fiyat. Vitrinde yönetim çubuğu yoktur, panele `/panel` adresinden yazarak gidilir; vitrinde panele bağlantı yoktur. Kampanya yalnızca duyurudur, fiyat hesabını değiştirmez.
+Panel bölümleri: Özet (çevrimiçi satış ve stok göstergeleri, az kalan ve tükenen ürün uyarıları, stok değeri), Ürünler ve stok (arama, sayaçlı hızlı süzme, stok ve fiyata göre sıralama, satırdan stok −/+ veya adet yazma, hızlı yayın, ürün başına 6 fotoğraf, çevrimiçi satışta olmayan ürünü listeden silme), Kategoriler (ekleme, içinde ürün olmayanı silme; ürün formunda “Yeni kategori ekle” seçeneği), Çok satanlar (seçim ve sıra), Kampanya (üst şerit, tarih aralığı), Ana sayfa (giriş metni ve fotoğrafı), WhatsApp yanıtları, Mağaza bilgileri (adres, telefon, WhatsApp, Instagram), Kur ve fiyat. Vitrinde yönetim çubuğu yoktur, panele `/panel` adresinden yazarak gidilir; vitrinde panele bağlantı yoktur. Kampanya yalnızca duyurudur, fiyat hesabını değiştirmez.
 
 Sağ alttaki düğme panelde yazılan hazır yanıtları ve katalog fiyatlarını sitede gösterir, ad alıp WhatsApp mesajını hazırlar. Yanıtlar kurallıdır, yapay zekâ hizmeti kullanılmaz. WhatsApp içindeki otomatik yanıt bu kodda yoktur.
 
@@ -64,10 +65,16 @@ Vercel ortam değişkenleri:
 - `KUYUMCU_ADMIN_PASSWORD`: En az 5 karakterli panel parolası.
 - `SITE_PASSWORD`: Tanımlıysa vitrin önce bu parolayı sorar (`/giris`). Panel, kur yenileme ve sağlık adresi hariçtir. Aynı IP’den 15 dakikada 10 hatalı denemeden sonra site ve panel girişi kilitlenir.
 - `CRON_SECRET`: En az 20 karakterli rastgele değer. Kur yenileme adresini korur.
+- `KUYUMCU_TR_HOSTING`: Yalnızca Türkiye'deki canlı kurulumda, barındırma sağlayıcısının adıyla tanımlanır (örneğin `Natro`). KVKK metni o zaman sunucuların Türkiye'de olduğunu ve yurt dışında yalnızca WhatsApp kaldığını yazar. Tanımlı değilse metin temsili demoyu (Netlify, ABD; Turso, İrlanda) anlatır.
+- `SITE_URL`: Sitenin herkese açık HTTPS adresi (örneğin `https://magaza.com`). Canonical, `sitemap.xml` ve `robots.txt` bu adresi kullanır; tanımlı değilse Netlify'ın `URL` değeri kullanılır. Arama motorlarına açılma kendiliğinden olur: `SITE_PASSWORD` tanımlı değilse ve adres biliniyorsa sayfalar `index, follow` alır, `robots.txt` panel, giriş, satın alma, API ve tasarım sayfalarını kapatır. Parola tanımlıyken site `noindex` kalır, `robots.txt` her şeyi kapatır, site haritası boş döner.
 
 Kur, `/api/kur-yenile` adresiyle yenilenir. [`kur-yenile.yml`](.github/workflows/kur-yenile.yml) bu adresi 10 dakikada bir çağırır. GitHub deposunda `SITE_URL` değişkeni (örneğin `https://proje.vercel.app`) ve aynı `CRON_SECRET` gizli değeri tanımlanmalıdır. Zamanlanmış GitHub işleri yalnızca `main` dalından çalışır, GitHub bunları birkaç dakika geciktirebilir. Depoda 60 gün hareket olmazsa GitHub zamanlamayı durdurur. GitHub zamanlaması saatlerce hiç çalışmayabildiği için vitrin ziyaretleri de kuru okur: son okuma 15 saniyeden eskiyse sayfa canlı kuru okuyup fiyatları kontrol ettikten sonra açılır. Açık kalan ana sayfa ve ürün sayfası, sekme görünürken 15 saniyede bir sessizce yenilenir (kaydırma, menü ve sohbet korunur); sekme arka plandayken yenilenmez, geri dönülünce hemen yenilenir. Sohbet de ürün fiyatlarını 15 saniyeden eskiyse yeniden yükler. `KUYUMCU_VISIT_QUOTES=off` bu ziyaret kontrolünü kapatır (testler sabit kurla çalışır).
 
 Vercel'in ücretsiz Hobby planı kişisel ve ticari olmayan kullanım içindir. Gerçek mağaza yayınından önce plan yeniden değerlendirilmelidir.
+
+### Netlify ile yayın (e-ticaret sürümü)
+
+E-ticaret sürümü, ticari kullanıma izin veren Netlify ücretsiz planında yayımlanır: `https://altinyuvamucevherat-e-com.netlify.app`, panel `/panel`. Yayın `npm run deploy` ile bu bilgisayardan yapılır. Komut, Netlify'ın Linux sunucuları için veritabanı (libsql) ve fotoğraf (sharp) modüllerinin Linux sürümlerini ekler, sonra derleyip yayımlar. Ortam değişkenleri yukarıdakilerle aynıdır ve Netlify'da gizli değer olarak tutulur. Netlify'ın ekip girişi koruması kapalıdır, siteyi `SITE_PASSWORD` korur. Ücretsiz planda sunucu bölgesi seçilemez, veritabanı Dublin'de olduğu için sayfalar Vercel'e göre daha yavaş açılır. Ücretsiz planın aylık kullanım hakkı aşılırsa site ay sonuna kadar durabilir.
 
 ### Paylaşılabilir panel demosu
 

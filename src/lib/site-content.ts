@@ -15,6 +15,8 @@ export type HeroContent = {
   description: string;
   button: string;
   imageId: number | null;
+  /** Describes an uploaded photo for screen readers and search engines. */
+  imageAlt: string;
 };
 
 export type BestSellerContent = { active: boolean; title: string; note: string };
@@ -46,6 +48,7 @@ export const defaultSiteContent: SiteContent = {
     description: "Altın bileziklerden gram altına, aradığın parçayı keşfet. Güncel fiyat ve stok için kuyumcuya danış.",
     button: "Koleksiyonu keşfet",
     imageId: null,
+    imageAlt: "",
   },
   bestSellers: { active: true, title: "Çok satanlar", note: "" },
   assistant: {

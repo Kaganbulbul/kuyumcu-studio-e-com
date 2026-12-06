@@ -1,5 +1,5 @@
 const gramFormat = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 3 });
-const karats: Readonly<Record<number, number>> = {
+export const karats: Readonly<Record<number, number>> = {
   333: 8, 375: 9, 416: 10, 417: 10, 585: 14, 750: 18, 875: 21, 916: 22, 917: 22, 995: 24, 999: 24, 1000: 24,
 };
 

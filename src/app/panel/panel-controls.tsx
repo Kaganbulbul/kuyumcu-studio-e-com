@@ -1,28 +1,48 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
 import { newCategoryOption } from "@/lib/categories";
 import { campaignIcons, campaignTextColor, type Campaign } from "@/lib/site-content";
 import styles from "./panel.module.css";
 
-export function SubmitButton({ children, className = styles.primary, confirm, label }: {
+export function SubmitButton({ children, className = styles.primary, confirm, label, pendingText = "Kaydediliyor…" }: {
   children: ReactNode;
   className?: string;
   confirm?: string;
   label?: string;
+  /** Short buttons such as − and + keep their size while the form is sent. */
+  pendingText?: ReactNode;
 }) {
   const { pending } = useFormStatus();
   return (
     <button className={className} aria-disabled={pending} aria-label={label} onClick={(event) => {
       if (pending || (confirm && !window.confirm(confirm))) event.preventDefault();
     }}>
-      {pending ? "Kaydediliyor…" : children}
+      {pending ? pendingText : children}
     </button>
   );
 }
 
-// Hosts such as Vercel accept about 4.5 MB per request, so photos are shrunk in the
+/** Stock field of the product form with − and + buttons; typing still works. */
+export function StockInput({ value, limit, describedBy }: { value: number; limit: number; describedBy?: string }) {
+  const [stock, setStock] = useState(String(value));
+  const current = /^\d{1,3}$/.test(stock) ? Number(stock) : null;
+  const step = (delta: number) => setStock(String(Math.min(limit, Math.max(0, (current ?? 0) + delta))));
+  return (
+    <div className={styles.stockField}>
+      <span id="stock-label">Stok adedi</span>
+      <div className={styles.stepper}>
+        <button type="button" className={styles.stepButton} aria-label="Stoğu bir azalt" disabled={current === 0} onClick={() => step(-1)}>−</button>
+        <input name="stock" inputMode="numeric" pattern="\d{1,3}" required value={stock} onChange={(event) => setStock(event.target.value.trim())}
+          aria-labelledby="stock-label" aria-describedby={describedBy} {...stockValidity(limit)} />
+        <button type="button" className={styles.stepButton} aria-label="Stoğu bir artır" disabled={current === limit} onClick={() => step(1)}>+</button>
+      </div>
+    </div>
+  );
+}
+
+// Hosts such as Vercel (about 4.5 MB) and Netlify (about 6 MB) cap each request, so photos are shrunk in the
 // browser first. The server still re-encodes them, so this only drops pixels it would drop anyway.
 const uploadByteLimit = 4_000_000;
 const preparing = "Fotoğraflar hazırlanıyor, lütfen bekleyin.";
@@ -169,4 +189,56 @@ export function CategoryPicker({ categories, value, nameLimit }: { categories: s
       {creating && <p id="new-category-help" className={styles.hint}>Ürünü kaydettiğinde kategori de oluşur ve vitrinde görünür.</p>}
     </div>
   );
+}
+
+/** Profit of a product: the shop-wide percentage (set under "Kur ve fiyat") or millesimal typed here. */
+export function ProfitPicker({ mode, additional, marginLabel }: { mode: "percent" | "millesimal"; additional: number | null; marginLabel: string }) {
+  const [current, setCurrent] = useState(mode);
+  return (
+    <div className={styles.profitPicker}>
+      <fieldset className={styles.profitChoices}>
+        <legend>Kâr türü</legend>
+        <label className={styles.check}>
+          <input type="radio" name="profitMode" value="percent" checked={current === "percent"} onChange={() => setCurrent("percent")} />
+          {`Yüzde (${marginLabel})`}
+        </label>
+        <label className={styles.check}>
+          <input type="radio" name="profitMode" value="millesimal" checked={current === "millesimal"} onChange={() => setCurrent("millesimal")} />
+          Ek milyem
+        </label>
+      </fieldset>
+      {current === "millesimal" ? (
+        <label>Ek milyem<input name="additional" inputMode="numeric" defaultValue={additional ?? ""} placeholder="Örneğin 300" /></label>
+      ) : (
+        <p className={styles.hint}>Fiyat = gram × ayar × has altın kuru + {marginLabel}. Oran, Kur ve fiyat bölümünden tüm yüzdeli ürünler için değişir.</p>
+      )}
+    </div>
+  );
+}
+
+/** The browser's own "Lütfen istenen biçimi eşleştirin" does not say what is allowed; this does. */
+function stockValidity(limit: number) {
+  return {
+    onInvalid: (event: FormEvent<HTMLInputElement>) => event.currentTarget.setCustomValidity(`Stok adedi 0 ile ${limit} arasında bir tam sayı olmalı.`),
+    onInput: (event: FormEvent<HTMLInputElement>) => event.currentTarget.setCustomValidity(""),
+  };
+}
+
+/** Stock count in the product list: a typed count saved with its own "Kaydet". */
+export function StockCountInput({ value, limit, label }: { value: number; limit: number; label: string }) {
+  return <input name="stock" inputMode="numeric" pattern="\d{1,3}" required defaultValue={value} aria-label={label} {...stockValidity(limit)} />;
+}
+
+/**
+ * Takes the one-time notice ("Stok güncellendi…") out of the address once it is shown,
+ * so reloading the page or the 15-second refresh does not show it again.
+ */
+export function NoticeCleaner() {
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("notice")) return;
+    url.searchParams.delete("notice");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+  }, []);
+  return null;
 }

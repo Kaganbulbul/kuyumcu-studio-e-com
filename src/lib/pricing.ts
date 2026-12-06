@@ -12,8 +12,17 @@ export const marginLimitBasisPoints = 2000;
 /** Product groups whose markup the shop sets in the panel. Other groups add no markup. */
 export const customMarginCategories: readonly string[] = ["Gram altın", "Sarrafiye grubu"];
 
-export function marginFor(category: string, customMarginBasisPoints: number) {
-  return customMarginCategories.includes(category) ? customMarginBasisPoints : craftedMarginBasisPoints;
+/** How a product's profit is set: the shop-wide percentage, or millesimal added per product. */
+export type ProfitMode = "percent" | "millesimal";
+export const profitModes: readonly ProfitMode[] = ["percent", "millesimal"];
+
+/** New and older products start with the percentage in the gram gold and coin groups, millesimal elsewhere. */
+export function defaultProfitMode(category: string): ProfitMode {
+  return customMarginCategories.includes(category) ? "percent" : "millesimal";
+}
+
+export function marginFor(mode: ProfitMode, customMarginBasisPoints: number) {
+  return mode === "percent" ? customMarginBasisPoints : craftedMarginBasisPoints;
 }
 
 export interface PriceInputs {
@@ -83,4 +92,17 @@ export function evaluatePrice({
     return { action: "refresh", priceKurus: targetPriceKurus } as const;
   }
   return { action: "keep", priceKurus: publishedPriceKurus } as const;
+}
+
+/**
+ * The markup the published price carries right now, in millesimal over the gold content:
+ * price = grams × (purity + markup) / 1000 × quote, so markup = price / (grams × quote) × 1000 − purity.
+ */
+export function liveMarkupMillesimal(priceKurus: number, weightMilligrams: number, purityMillesimal: number, quoteKurusPerGram: number) {
+  return (priceKurus * 1_000_000) / (weightMilligrams * quoteKurusPerGram) - purityMillesimal;
+}
+
+/** The markup the price aims for, in the same millesimal: the additional millesimal plus any group margin. */
+export function targetMarkupMillesimal(purityMillesimal: number, additionalMillesimal: number, marginBasisPoints: number) {
+  return (purityMillesimal + additionalMillesimal) * (1 + marginBasisPoints / 10000) - purityMillesimal;
 }

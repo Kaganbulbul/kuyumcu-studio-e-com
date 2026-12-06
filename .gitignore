@@ -42,3 +42,6 @@ next-env.d.ts
 
 # Local catalog and price history
 /.data/
+
+# Local Netlify folder
+.netlify

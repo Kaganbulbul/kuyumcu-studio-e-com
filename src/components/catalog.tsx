@@ -3,8 +3,10 @@ import type { CatalogProduct } from "@/lib/catalog-store";
 import { catalogHref, matchesCatalogQuery } from "@/lib/catalog-filter";
 import { formatPrice } from "@/lib/format-price";
 import { formatSpecs } from "@/lib/format-specs";
+import { SpecText } from "./spec-text";
 import { clockIconPath } from "@/lib/shop-links";
 import { productWhatsApp } from "@/lib/whatsapp";
+import { purchaseState, restockNote } from "@/lib/purchase";
 import { productPhotoUrl } from "@/lib/photo-url";
 import { CategoryTabs } from "./category-tabs";
 import { ProductFrames } from "./product-frames";
@@ -89,6 +91,10 @@ export function ProductCards({ products, whatsapp, website, prefetchCount = 2 }:
         const detail = `/urun/${product.id}`;
         const specs = formatSpecs(product);
         const contact = productWhatsApp(whatsapp, website, product.id, product.name);
+        const sale = purchaseState(product);
+        const ask = contact ? (
+          <a className={styles.productAction} href={contact} aria-label={`WhatsApp’tan sor: ${product.name}`}>WhatsApp’tan sor</a>
+        ) : <Link className={styles.productAction} href={detail} prefetch={false}>Ürünü incele</Link>;
         return (
           <article className={styles.product} key={product.id}>
             <Link href={detail} prefetch={index < prefetchCount} className={styles.productImage} aria-label={`${product.name} ürününü incele`}>
@@ -99,11 +105,22 @@ export function ProductCards({ products, whatsapp, website, prefetchCount = 2 }:
             <div className={styles.productContent}>
               <p>{product.category}{product.material && ` · ${product.material}`}</p>
               <h3><Link href={detail} prefetch={false}>{product.name}</Link></h3>
-              {specs && <p className={styles.productSpecs}>{specs}</p>}
+              {specs && <p className={styles.productSpecs}><SpecText text={specs} /></p>}
               <p className={styles.productPrice}>{product.priceKurus === null ? "Fiyat sorunuz." : formatPrice(product.priceKurus)}</p>
-              {contact ? (
-                <a className={styles.productAction} href={contact} aria-label={`${product.name} için WhatsApp’tan bilgi al`}>WhatsApp’tan sor</a>
-              ) : <Link className={styles.productAction} href={detail} prefetch={false}>Ürünü incele</Link>}
+              {sale === "sold-out"
+                ? <p className={`${styles.inStock} ${styles.outOfStock}`}><span className={styles.inStockDot} aria-hidden="true" />Stokta yok</p>
+                : <p className={styles.inStock}><span className={styles.inStockDot} aria-hidden="true" />Stokta</p>}
+              {sale === "ready" || sale === "waiting" ? (
+                <div className={styles.productActions}>
+                  <Link className={styles.productBuy} href={`/satin-al/${product.id}`} prefetch={false} aria-label={`Satın al: ${product.name}`}>Satın al</Link>
+                  {ask}
+                </div>
+              ) : sale === "sold-out" ? (
+                <div className={styles.productActions}>
+                  <p className={styles.productRestock}>{restockNote}</p>
+                  {ask}
+                </div>
+              ) : <div className={styles.productActions}>{ask}</div>}
             </div>
           </article>
         );

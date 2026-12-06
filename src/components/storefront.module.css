@@ -107,6 +107,7 @@
 .antrasit .contact { background: #27292d; }
 .footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px 20px; max-width: none; margin: 0; border-top: 1px solid var(--line); padding: 20px var(--gutter); font-size: .83rem; }
 .footer a { font-size: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.footer nav { display: flex; flex-wrap: wrap; gap: 0 18px; }
 .dialog { position: fixed; color: var(--ink); background: var(--page); padding: 28px; width: min(480px, calc(100% - 28px)); border: 1px solid var(--line); }
 .dialog::backdrop { background: #111519b3; }
 .dialog h2 { margin: 0 34px 12px 0; font: 400 2rem/1 var(--serif); }
@@ -235,6 +236,13 @@
 .legal ul { margin: 8px 0 0; padding-left: 20px; }
 .legal li + li { margin-top: 8px; }
 .legalNotice { margin-top: 18px; padding: 12px 14px; border: 1px solid var(--accent); font-size: .92rem; }
+.faq { margin: 26px 0; border-top: 1px solid var(--line); }
+.faq details { border-bottom: 1px solid var(--line); }
+.faq summary { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 52px; padding: 12px 0; cursor: pointer; font-weight: 600; list-style: none; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::after { content: "+"; flex: none; font-size: 1.3rem; font-weight: 400; line-height: 1; color: var(--accent); }
+.faq details[open] summary::after { content: "−"; }
+.faq details p { margin: 0 0 16px; max-width: 65ch; }
 @media (max-width: 760px) {
   .storefront .headerInner { grid-template-columns: 1fr auto 1fr; min-height: 64px; padding-block: 8px; }
   .storefront .headerAction { display: none; }
@@ -581,3 +589,57 @@
 .searchSuggestions { display: grid; gap: 10px; margin-top: 14px; }
 .storefront :is(h1, h2, h3, .wordmark, .drawerHome) { font-variant-numeric: lining-nums; }
 .storefront .suggestions a { text-decoration: none; }
+
+/* Çevrimiçi satış: "Satın al" ana düğme, WhatsApp ikincil çizgili düğme. */
+.buyActions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.outline { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 12px 26px; border: 1px solid var(--ink); border-radius: var(--radius-pill); color: var(--ink); font-weight: 500; font-size: .9rem; letter-spacing: .02em; text-align: center; transition: background-color .35s ease, color .35s ease, border-color .35s ease; }
+.outline:hover { border-color: var(--accent); color: var(--accent); }
+.stockNote { margin: -4px 0 14px; color: var(--muted); font-size: .88rem; }
+.stockNote strong { color: var(--ink); font-weight: 600; }
+/* Stokta göstergesi: yeşil daire + yazı (renk tek başına anlam taşımasın). */
+.inStock { --in-stock: #1e7a3c; display: inline-flex; align-items: center; gap: 7px; color: var(--in-stock); font-weight: 600; }
+.productContent .inStock { margin: 6px 0 0; color: var(--in-stock); font-size: .8rem; }
+.inStockDot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--in-stock); box-shadow: 0 0 0 3px color-mix(in srgb, var(--in-stock) 18%, transparent); }
+.inStockDetail { margin: -4px 0 14px; font-size: .9rem; }
+.inStockDetail .inStockDot { width: 9px; height: 9px; }
+.outOfStock { --in-stock: #6b6f74; }
+.inStockLow { color: var(--muted); font-weight: 500; }
+.inStockLow strong { color: var(--ink); font-weight: 600; }
+.checkout { max-width: 640px; margin: 0 auto; padding: clamp(36px, 6vw, 80px) var(--gutter); }
+.checkout h1 { margin: 6px 0 14px; font: 400 clamp(2rem, 4vw, 3rem)/1.08 var(--serif); letter-spacing: -.02em; text-wrap: balance; }
+.checkout dl { display: grid; gap: 10px; margin: 22px 0; padding: 18px 20px; border: 1px solid var(--line); border-radius: var(--radius); }
+.checkout dl div { display: flex; justify-content: space-between; gap: 16px; }
+.checkout dt { color: var(--muted); }
+.checkout dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.checkout p { color: var(--muted); max-width: 60ch; }
+.exemptNote { margin: 16px 0; padding: 12px 16px; border-left: 3px solid var(--gold, var(--accent)); background: var(--tile, #f6f4ee); color: var(--ink); font-size: .9rem; line-height: 1.5; }
+.exemptNote a { text-decoration: underline; text-underline-offset: 3px; }
+.checkoutNotice { margin: 18px 0; padding: 14px 18px; border-left: 3px solid var(--accent); background: var(--tile, #f6f4ee); color: var(--ink) !important; }
+/* Ürün kartı: tek ana eylem (Satın al) tam genişlikte, WhatsApp ikincil ve sakin.
+   Kart dikey esner, eylemler satırdaki tüm kartlarda aynı hizaya iner. */
+.storefront .product { display: flex; flex-direction: column; }
+.storefront .productContent { display: flex; flex: 1; flex-direction: column; }
+.productActions { display: grid; gap: 2px; margin-top: auto; padding-top: 12px; }
+.productBuy { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; padding: 10px 16px; border-radius: var(--radius-pill); background: var(--accent); color: var(--on-accent); font-size: .9rem; font-weight: 600; letter-spacing: .02em; text-align: center; transition: background-color .3s ease; }
+.productBuy:hover { background: color-mix(in srgb, var(--accent) 84%, #000); }
+.productBuy:focus-visible, .productActions .productAction:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.storefront .productActions .productAction { justify-content: center; min-height: 44px; color: var(--muted); font-size: .84rem; font-weight: 500; text-decoration-color: color-mix(in srgb, var(--muted) 40%, transparent); }
+.storefront .productActions .productAction:hover { color: var(--ink); text-decoration-color: currentColor; }
+.productContent .productRestock { margin-top: 8px; color: var(--muted); font-size: .84rem; line-height: 1.45; }
+.productRestock strong { color: var(--ink); font-weight: 600; }
+
+/* Ürün sayfası: hizmet rozetleri ve açılır bilgi bölümleri. */
+.serviceBadges { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 18px; margin: 26px 0 0; padding: 0; list-style: none; }
+.serviceBadges li { display: flex; align-items: center; gap: 10px; color: var(--ink); font-size: .9rem; font-weight: 500; }
+.serviceBadges svg { flex: none; width: 26px; height: 26px; color: var(--gold-ink, var(--accent)); }
+.detailSections { margin-top: 26px; border-top: 1px solid var(--ink); }
+.detailSections details { border-bottom: 1px solid var(--line); }
+.detailSections summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; cursor: pointer; font-weight: 600; list-style: none; }
+.detailSections summary::-webkit-details-marker { display: none; }
+.detailSections summary::after { content: "+"; font-size: 1.4rem; font-weight: 300; line-height: 1; }
+.detailSections details[open] summary::after { content: "−"; }
+.detailSections summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.featureList { display: grid; gap: 8px; margin: 0 0 20px; padding: 0 0 0 18px; color: var(--muted); line-height: 1.55; }
+.featureList strong { color: var(--ink); font-weight: 600; }
+.featureList a { color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
+@media (max-width: 380px) { .serviceBadges { grid-template-columns: 1fr; } }

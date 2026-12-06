@@ -32,6 +32,7 @@ for (const [id, files] of groups) {
     pricing: weightMilligrams === null || purityMillesimal === null || additionalMillesimal === null
       ? null : { weightMilligrams, purityMillesimal, additionalMillesimal },
     photos: { add, remove: product.photoIds, cover: null },
+    sale: { online: Boolean(product.onlineSale), stock: product.stock, withdrawalExempt: Boolean(product.withdrawalExempt) },
   });
   console.log(`${id}: ${add.length} fotoğraf`);
 }

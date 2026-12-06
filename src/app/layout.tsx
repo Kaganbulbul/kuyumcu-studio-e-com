@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
+import { store } from "@/lib/catalog";
+import { isIndexable, sharePreview, siteOrigin } from "@/lib/seo";
 import "./globals.css";
 
 // Subsets of the Google Fonts files with Turkish letters, kept in the repo so the static demo uses the same fonts.
@@ -18,5 +20,20 @@ const montserrat = localFont({
   adjustFontFallback: "Arial",
 });
 
-export const metadata: Metadata = { title: "Altınyuva Kuyumculuk & Mücevherat", description: "Yerel kuyumcular için bağımsız vitrin başlangıcı. Tüm ürünler temsili demodur.", robots: { index: false, follow: false } };
+// Closed to search engines until SITE_PASSWORD is removed and SITE_URL (or Netlify's URL) is known.
+export async function generateMetadata(): Promise<Metadata> {
+  const origin = siteOrigin();
+  const open = isIndexable();
+  // The demo keeps saying it is a demo until the site opens with the shop's own content.
+  const description = open
+    ? "Bilezik, gram altın, sarrafiye ve mücevherde güncel altın kuruyla fiyatlar. Ürünleri incele, WhatsApp’tan sor veya çevrimiçi satın al."
+    : "Yerel kuyumcular için bağımsız vitrin başlangıcı. Tüm ürünler temsili demodur.";
+  return {
+    ...(origin && { metadataBase: new URL(origin) }),
+    title: store.fullName,
+    description,
+    robots: open ? { index: true, follow: true } : { index: false, follow: false },
+    ...sharePreview(store.fullName, description),
+  };
+}
 export default function RootLayout({children}: {children: React.ReactNode}) { return <html lang="tr" className={`${cormorant.variable} ${montserrat.variable}`}><body>{children}</body></html>; }

@@ -18,6 +18,7 @@
 .cardTop { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
 .notice { padding: 12px 16px; border: 1px solid #9c3324; background: #fdf1ee; }
 .notice[data-ok] { border-color: #0f7a40; background: #eaf5ee; }
+.notice[data-info] { border-color: var(--line); background: #f6f4ee; }
 .hint, .quoteLine { color: var(--muted) !important; font-size: .88rem; }
 .hint { margin-top: 8px; }
 .hint a, .links a, .back { color: var(--accent); text-decoration: underline; text-underline-offset: 4px; }
@@ -58,7 +59,8 @@
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 14px; margin: 16px 0 0; }
 .facts div { padding: 12px 14px; background: #eff2ef; }
 .facts dt { color: var(--muted); font-size: .84rem; }
-.facts dd { margin: 2px 0 0; font-size: 1.35rem; font-weight: 600; }
+/* Shrinks on phones so "₺20.795,02" stays inside its box. */
+.facts dd { margin: 2px 0 0; font-size: clamp(1.1rem, 3.6vw, 1.35rem); font-weight: 600; overflow-wrap: anywhere; }
 .quick { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-top: 16px; }
 .quick a { display: flex; align-items: center; min-height: 56px; padding: 10px 16px; border: 1px solid var(--line); font-weight: 600; }
 .quick a:hover { border-color: var(--accent); color: var(--accent); }
@@ -90,3 +92,82 @@
 .card { border-radius: var(--radius-lg); }
 .thumb { overflow: hidden; }
 .categoryPicker { display: grid; gap: 12px; align-content: start; }
+
+/* E-ticaret: ürün ve stok yönetimi. */
+.panel { --warn: #8a5a00; --warn-bg: #fdf6e6; --warn-line: #d9a640; --bad: #9c3324; --bad-bg: #fdf1ee; --ok: #0b6133; }
+.subTitle { margin-top: 22px; font-size: 1.05rem; font-weight: 600; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.chips a { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 8px 6px 14px; border: 1px solid var(--line); border-radius: 999px; background: #fff; font-size: .86rem; font-weight: 600; }
+.chips a span { min-width: 28px; padding: 2px 8px; border-radius: 999px; background: #edeae5; font-variant-numeric: tabular-nums; text-align: center; }
+.chips a:hover { border-color: var(--accent); }
+.chips a[data-warn] span { background: var(--warn-bg); color: var(--warn); box-shadow: inset 0 0 0 1px var(--warn-line); }
+.chips a[aria-current] { border-color: var(--accent); background: var(--accent); color: #fff; }
+.chips a[aria-current] span { background: rgba(255, 255, 255, .18); color: #fff; box-shadow: none; }
+/* Search gets its own row so the three selects are wide enough for "Sarrafiye grubu" and "Kategoriye göre". */
+.filters { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; }
+.filters label:first-of-type { grid-column: 1 / -1; }
+/* Price fits "hedef 27,48 (%3) · ±3" on one line; stock fits − [input|Kaydet] + without spilling. */
+.productRows li { grid-template-columns: 56px minmax(0, 1fr) 150px 228px 180px; scroll-margin-top: 90px; }
+.productRows .rowActions > * { flex: 1 1 auto; }
+.productRows .rowActions :is(.secondary, .ghostDanger) { width: 100%; justify-content: center; }
+.cardTop > div:first-child { flex: 1 1 320px; }
+.list li[data-alert] { position: relative; }
+/* Stock strip: red sold out, amber low, green nothing to do. Doubled from 3px for a quicker scan. */
+.list li[data-alert]::before { content: ""; position: absolute; left: -14px; top: 12px; bottom: 12px; width: 6px; border-radius: 6px; background: var(--warn-line); }
+.list li[data-alert="bad"]::before { background: var(--bad); }
+.list li[data-alert="ok"]::before { background: var(--ok); }
+.cellLabel { display: block; color: var(--muted); font-size: .74rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.priceCell strong { font-variant-numeric: tabular-nums; font-size: .95rem; }
+.profitPicker { display: grid; gap: 10px; margin-top: 14px; }
+/* A plain radio row, not another bordered box inside "Fiyat hesabı". */
+.form .profitChoices { display: flex; flex-wrap: wrap; gap: 0 24px; margin: 0; padding: 0; border: 0; border-radius: 0; }
+.form .profitChoices legend { float: left; width: 100%; margin-bottom: 2px; padding: 0; font-size: .92rem; font-weight: 600; }
+.profitPicker > label { max-width: 320px; }
+.markup { display: grid; gap: 1px; margin-top: 6px; color: var(--muted); font-size: .78rem; font-variant-numeric: tabular-nums; }
+.priceCell .markup strong { color: var(--ok); font-size: .82rem; }
+.markup small { font-size: .72rem; }
+.markup[data-off] strong, .markup[data-off] small { color: var(--warn); }
+.liveNote { color: var(--muted); font-size: .8rem; }
+.stockCell { display: grid; gap: 4px; }
+.stepper { display: flex; align-items: center; gap: 4px; }
+.stepper form { display: contents; }
+.stockSet { display: flex !important; }
+.panel .stepper input { width: 64px; min-height: 44px; padding: 6px 4px; text-align: center; font-variant-numeric: tabular-nums; font-weight: 600; }
+.stockSet input { border-radius: var(--radius) 0 0 var(--radius) !important; }
+/* Joined input + Kaydet: the focus ring sits inside the control, so it never covers its neighbour. */
+.panel .stepper :is(input, button):focus-visible { position: relative; z-index: 1; outline: 2px solid var(--accent); outline-offset: -2px; }
+.stepButton, .stepSave { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; color: var(--ink); font: 600 1.1rem/1 inherit; font-family: inherit; cursor: pointer; transition: border-color .15s, background-color .15s; }
+.stepSave { margin-left: -1px; border-radius: 0 var(--radius) var(--radius) 0; font-size: .78rem; }
+.stepButton:hover:not(:disabled), .stepSave:hover { border-color: var(--accent); background: #f4f3f0; }
+.stepButton:disabled { opacity: .4; cursor: not-allowed; }
+.stockStatus { color: var(--muted); font-size: .78rem; font-weight: 600; }
+.stockStatus[data-tone="ok"] { color: var(--ok); }
+.stockStatus[data-tone="warn"] { color: var(--warn); }
+.stockStatus[data-tone="bad"] { color: var(--bad); }
+.stockField { display: grid; gap: 5px; font-size: .92rem; font-weight: 600; }
+.stockField .stepper input { width: 90px; }
+.ghostDanger { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 12px; border: 1px solid transparent; border-radius: var(--radius); background: none; color: var(--bad); font: 600 .86rem/1.2 inherit; font-family: inherit; cursor: pointer; }
+.ghostDanger:hover { border-color: var(--bad); background: var(--bad-bg); }
+.facts div[data-tone="warn"] { background: var(--warn-bg); box-shadow: inset 0 0 0 1px var(--warn-line); }
+.facts div[data-tone="warn"] dd { color: var(--warn); }
+.facts div[data-tone="bad"] { background: var(--bad-bg); box-shadow: inset 0 0 0 1px #e3b2a9; }
+.facts div[data-tone="bad"] dd { color: var(--bad); }
+.facts dd { font-variant-numeric: tabular-nums; }
+.facts .factText { font-size: 1rem; }
+.badges { flex-wrap: wrap; }
+.badges span[data-tone="warn"] { border-color: var(--warn-line); color: var(--warn); }
+.empty { display: grid; justify-items: start; gap: 10px; padding: 24px 0; }
+@media (prefers-reduced-motion: reduce) { .stepButton, .stepSave { transition: none; } }
+@media (max-width: 1180px) {
+  .productRows li { grid-template-columns: 56px minmax(0, 1fr) 150px 228px; }
+  /* Below the row, the actions share one line in equal columns instead of three full-width stacks. */
+  .productRows .rowActions { grid-column: 2 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+}
+@media (max-width: 860px) {
+  .filters { grid-template-columns: 1fr 1fr; }
+  .productRows li { grid-template-columns: 56px minmax(0, 1fr); }
+  .productRows :is(.priceCell, .stockCell) { grid-column: 2 / -1; }
+  .productRows .rowActions { grid-column: 1 / -1; }
+  .productRows .rowActions { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
+  .list li[data-alert]::before { left: -11px; }
+}

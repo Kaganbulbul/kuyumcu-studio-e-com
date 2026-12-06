@@ -2,20 +2,10 @@ import type { NextRequest } from "next/server";
 import { finishRequest, getCatalogProduct, getShopSettings, saveRequest } from "@/lib/catalog-store";
 import { anonymousName, readName } from "@/lib/chat-engine";
 import { notifyShop } from "@/lib/whatsapp-notify";
-
-const windowMs = 10 * 60 * 1000;
-const perVisitor = 5;
-const overall = 40;
-const recent: { visitor: string; at: number }[] = [];
+import { rateLimiter, visitorIp } from "@/lib/rate-limit";
 
 // Each request can message the store, so a flood is cut off here.
-function allowed(visitor: string) {
-  const now = Date.now();
-  while (recent.length && now - recent[0].at > windowMs) recent.shift();
-  if (recent.length >= overall || recent.filter((item) => item.visitor === visitor).length >= perVisitor) return false;
-  recent.push({ visitor, at: now });
-  return true;
-}
+const allowed = rateLimiter({ windowMs: 10 * 60 * 1000, perVisitor: 5, overall: 40 });
 
 // Stops reading once the body passes the limit, so a huge upload never sits in memory.
 async function readLimited(request: NextRequest, maxBytes: number) {
@@ -57,7 +47,7 @@ export async function POST(request: NextRequest) {
   const name = body.name === anonymousName ? anonymousName : readName(body.name);
   const product = await getCatalogProduct(body.productId);
   if (!name || !product) return new Response(null, { status: 400 });
-  if (!allowed(request.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "local")) {
+  if (!allowed(await visitorIp())) {
     return new Response(null, { status: 429 });
   }
   const id = await saveRequest(name, product.id, product.name);

@@ -18,6 +18,24 @@ Yerel kuyumculara, kendi ürünlerini yönetebilecekleri ve müşterileri WhatsA
 - Arama Enter ile tüm eşleşen ürünleri listeler. Kategori adı aranırsa o kategori açılır.
 - Kuyumcu kategorileri panelden ekler ve siler. İçinde ürün olan kategori silinemez.
 
+## E-ticaret sürümü (bu depo: kuyumcu-studio-e-com)
+
+4 Aralık 2026'da kullanıcının kararları:
+
+- Çevrimiçi satış ikas üzerinden yapılır. Sepet, ödeme ve sipariş ikas'ta yürür. Kuyumcu paneli ve fiyat hesabı bu uygulamada kalır, ürünleri ve fiyatları ikas Admin API ile ikas'a gönderir.
+- Ödeme sistemi ikas'ın kendi ödeme altyapısıdır.
+- Gerçek ödeme alınmaz, her şey test modunda başlar.
+
+5 Aralık 2026'da deneme modu kuruldu (ikas'a bağlanmadan): üründe "ikas üzerinden çevrimiçi sat" ve stok adedi, vitrinde "Satın al" ve "Tükendi", `/satin-al/[id]` ara sayfası, panelde "Çevrimiçi satış" bölümü ve eşitleme kaydı. Deneme modunda ikas'a hiçbir şey gönderilmez, ara sayfa ödeme alınmadığını yazar. Gerçek bağlantı `src/lib/ikas-sync.ts` içindeki bağlantı nesnesine eklenecek.
+
+Kullanıcının karar vermediği, deneme için seçilen varsayılanlar: stok ürün başına 0–999 adet; çevrimiçi satış için fiyat hesabı zorunlu; vitrin fiyatı ile ikas'a son gönderilen fiyat birebir aynı değilse müşteri ödemeye yönlendirilmez ("Fiyat güncelleniyor"); eşitleme kur fiyatı değiştirdiğinde, ürün kaydında, yayın değişiminde, kâr payı değişiminde ve panelden elle yapılır; çevrimiçi satıştaki ürün satıştan kaldırılıp eşitlenmeden silinemez; 3 parça ve altında vitrinde "Son N parça" yazar.
+
+5 Aralık 2026'da kullanıcının istediği yasal uyum kontrolüyle Cloudflare Web Analytics kaldırıldı (yurt dışı sunucudan betik yüklenmesin diye). Yazı tipleri zaten yerelde. KVKK metninde barındırma (Netlify, ABD), veritabanı (Turso, İrlanda) ve WhatsApp'ın yurt dışında olduğu yazar, aktarım şartı mağaza ve hukukçu tarafından doldurulacak. Kullanım şartlarına telif ihlali bildirim yolu eklendi.
+
+5 Aralık 2026'da kullanıcının kararı: Netlify ve Turso yalnızca temsili verili demo için kalır. Gerçek müşteri verisi Türkiye'deki canlı kurulumda (yerel SQLite, Türkiye'de barındırma) işlenir. Fotoğrafları mağaza kendisi yükler, kullanım hakkı mağazadadır. Canlı kurulumda `KUYUMCU_TR_HOSTING` tanımlanır. Sağlayıcı henüz seçilmedi.
+
+Açık kalanlar: ikas'a fiyat gönderme sıklığı ve ödeme anında kur değişirse ne olacağı, satılacak ürün grupları ve stok, teslimat, taksit, iade, hukuki metinler, vitrinin ikas temasına mı taşınacağı yoksa bu sitede "Satın al" ile ikas ürün sayfasına mı gidileceği, Vercel ücretli planı.
+
 ## Mevcut durum
 
 Yerel demo, örnek vitrin, kategori filtresi, ürün detayları, katalog ve sağlık API uçlarını içeriyor. Yerel SQLite kataloğu, otomatik güncelleme komutu ve vitrinde kayıtlı demo fiyatı hazır. Kuyumcu girişi, ürün ve fotoğraf düzenleme, taslak ve yayın kontrolleri, mağaza iletişimi ve WhatsApp bağlantısı yerel demoda hazır. Mağazaya ait gerçek telefon, adres, alan adı ve ürün içerikleri pilot kurulumda girilecek. Arayüz ve sunucu aynı Next.js ve TypeScript uygulamasında.
