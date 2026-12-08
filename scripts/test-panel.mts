@@ -472,7 +472,7 @@ try {
   assert.equal((await submit(plusForm, "change", formWith({ id, change: "+1", back }), false)).status, 303);
   assert.equal((await (await get(editorPath, true)).text()).match(/name="stock"[^>]*value="(\d+)"/)?.[1], "0", "signed-out stock change is ignored");
   const plus = await submit(plusForm, "change", formWith({ id, change: "+1", back }));
-  assert.match(plus.headers.get("location") ?? "", new RegExp(`durum=satista.*sirala=stok-az.*notice=stock-saved#stok-${id}$`));
+  assert.match(plus.headers.get("location") ?? "", new RegExp(`durum=satista.*sirala=stok-az.*notice=stock-saved$`));
   assert.ok((await (await get("/urun/" + id)).text()).includes(`/satin-al/${id}`), "restocked product is buyable again");
   assert.match((await submit(setForm, "stock", formWith({ id, stock: "abc", back }))).headers.get("location") ?? "", /notice=stock-invalid/);
   assert.match((await submit(setForm, "stock", formWith({ id, stock: "1000", back }))).headers.get("location") ?? "", /notice=stock-invalid/);

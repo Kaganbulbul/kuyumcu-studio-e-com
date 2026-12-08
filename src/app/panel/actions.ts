@@ -239,7 +239,8 @@ export async function changeStock(form: FormData) {
   if (await updateProductStock(id, update, stockLimit) === undefined) redirect(listPath(form, "stock-invalid"));
   await syncIkasQuietly("Stok değişti");
   refreshStorefront();
-  redirect(listPath(form, "stock-saved", `#stok-${id}`));
+  // Success returns to the top, where the notice shows; errors stay on the product row.
+  redirect(listPath(form, "stock-saved"));
 }
 
 export async function deleteProduct(form: FormData) {

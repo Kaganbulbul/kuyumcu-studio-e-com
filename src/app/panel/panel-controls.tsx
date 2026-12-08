@@ -245,7 +245,7 @@ export function StockCountInput({ value, limit, label }: { value: number; limit:
  * so reloading the page or the 15-second refresh does not show it again.
  */
 /** Notices that bring the page back to the top so the shop sees the success message first. */
-const topNotices = new Set(["saved"]);
+const topNotices = new Set(["saved", "stock-saved"]);
 
 export function NoticeCleaner() {
   const notice = useSearchParams().get("notice");
