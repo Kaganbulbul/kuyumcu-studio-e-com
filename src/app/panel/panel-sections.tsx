@@ -371,7 +371,7 @@ export async function PriceSection({ margin, rateKurus }: { margin: number; rate
     <section className={styles.card}>
       <div className={styles.cardTop}><h2>Yüzde kâr payı</h2><p className={styles.badges}><span>{`Şu an ${percent(margin)}`}</span></p></div>
       <p className={styles.hint}>
-        Ürün formunda kâr türü “Yüzde” seçili ürünlerin fiyatı, has altın kuruyla hesaplanan baz fiyatın üzerine bu oran eklenerek bulunur.
+        Ürün formunda kâr türü “Yüzde” seçili ve kendi yüzdesi mağaza oranında bırakılmış ürünlerin fiyatı, has altın kuruyla hesaplanan baz fiyatın üzerine bu oran eklenerek bulunur. Kendi yüzdesi girilmiş ürünler bu orandan etkilenmez.
         Yeni kurulumda {customMarginCategories.join(" ve ")} grupları yüzdeyle başlar. “Ek milyem” seçili ürünlere yüzde eklenmez: fiyatları gram × (ayar + ek milyem) × has altın kurudur.
       </p>
       <form action={saveMargin} className={styles.form}>

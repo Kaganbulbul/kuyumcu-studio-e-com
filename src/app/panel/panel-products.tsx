@@ -106,7 +106,7 @@ function MarkupCheck({ product, rateKurus, margin }: { product: AdminProduct; ra
     return <span className={styles.markup}>Kâr: hesaplanamıyor</span>;
   }
   const live = liveMarkupMillesimal(priceKurus, weightMilligrams, purityMillesimal, rateKurus);
-  const groupMargin = marginFor(product.profitMode, margin);
+  const groupMargin = marginFor(product.profitMode, margin, product.marginBp);
   const target = targetMarkupMillesimal(purityMillesimal, additionalMillesimal, groupMargin);
   const off = Math.abs(live - target) > toleranceMillesimal + 0.05;
   return (
@@ -224,7 +224,7 @@ export function ProductList({ products, categories, query, category, state, orde
   );
 }
 
-const marginText = (basisPoints: number) => `%${(basisPoints / 100).toLocaleString("tr-TR", { maximumFractionDigits: 2 })}`;
+const percentText = (basisPoints: number) => (basisPoints / 100).toLocaleString("tr-TR", { maximumFractionDigits: 2 });
 
 export function ProductForm({ product, categories, missing, margin }: { product?: AdminProduct; categories: string[]; missing: boolean; margin: number }) {
   if (missing) return <section className={styles.card}><h2>Ürün bulunamadı</h2><Link className={styles.back} href="/panel?bolum=urunler">Ürünlere dön</Link></section>;
@@ -280,7 +280,8 @@ export function ProductForm({ product, categories, missing, margin }: { product?
               <label>Gram<input name="grams" inputMode="decimal" defaultValue={product?.weightMilligrams == null ? "" : product.weightMilligrams / 1000} /></label>
               <PurityPicker value={product?.purityMillesimal ?? null} />
             </div>
-            <ProfitPicker mode={product?.profitMode ?? "millesimal"} additional={product?.additionalMillesimal ?? null} marginLabel={marginText(margin)} />
+            <ProfitPicker mode={product?.profitMode ?? "millesimal"} additional={product?.additionalMillesimal ?? null}
+              margin={percentText(product?.marginBp ?? margin)} shopMargin={percentText(margin)} />
           </fieldset>
           <fieldset>
             <legend>Çevrimiçi satış</legend>

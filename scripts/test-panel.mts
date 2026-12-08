@@ -379,12 +379,25 @@ try {
   let saleEditor = await (await get(editorPath, true)).text();
   const saleFields = {...fields,id,published:"on",onlineSale:"on"};
   // Profit type: the percentage replaces the millesimal, and switching back restores it.
-  assert.ok(saleEditor.includes('name="profitMode" value="percent"') && saleEditor.includes("Yüzde (%3)"));
+  assert.ok(saleEditor.includes('name="profitMode" value="percent"'));
   const toPercent = await submit(saleEditor, "grams", formWith({...fields,id,published:"on",revision:revisionOf(saleEditor),profitMode:"percent"}));
   assert.match(toPercent.headers.get("location") ?? "", /notice=saved/);
   assert.equal(await currentPrice(), Math.round(7 * 0.916 * 634000 * 1.03));
   saleEditor = await (await get(editorPath, true)).text();
   assert.ok(!saleEditor.includes('name="additional"'), "the percentage hides the millesimal field");
+  assert.match(saleEditor, /name="productMargin"[^>]*value="3"/, "the rate starts at the shop-wide 3%");
+  // The product's own rate, then back to the shop-wide rate; an invalid rate is refused.
+  const ownRate = await submit(saleEditor, "grams", formWith({...fields,id,published:"on",revision:revisionOf(saleEditor),profitMode:"percent",productMargin:"4,5"}));
+  assert.match(ownRate.headers.get("location") ?? "", /notice=saved/);
+  assert.equal(await currentPrice(), Math.round(7 * 0.916 * 634000 * 1.045));
+  saleEditor = await (await get(editorPath, true)).text();
+  assert.match(saleEditor, /name="productMargin"[^>]*value="4,5"/);
+  const badRate = await submit(saleEditor, "grams", formWith({...fields,id,published:"on",revision:revisionOf(saleEditor),profitMode:"percent",productMargin:"25"}));
+  assert.match(badRate.headers.get("location") ?? "", /notice=margin-invalid/);
+  const shopRate = await submit(saleEditor, "grams", formWith({...fields,id,published:"on",revision:revisionOf(saleEditor),profitMode:"percent",productMargin:"3"}));
+  assert.match(shopRate.headers.get("location") ?? "", /notice=saved/);
+  assert.equal(await currentPrice(), Math.round(7 * 0.916 * 634000 * 1.03));
+  saleEditor = await (await get(editorPath, true)).text();
   const toMillesimal = await submit(saleEditor, "grams", formWith({...fields,id,published:"on",revision:revisionOf(saleEditor),profitMode:"millesimal",features:"Uzunluk: 2,3 cm\n\nÜrün çift olarak satılmaktadır"}));
   assert.match(toMillesimal.headers.get("location") ?? "", /notice=saved/);
   // Product details: automatic gold details, the typed lines, and the confirmed service badges.

@@ -21,8 +21,18 @@ export function defaultProfitMode(category: string): ProfitMode {
   return customMarginCategories.includes(category) ? "percent" : "millesimal";
 }
 
-export function marginFor(mode: ProfitMode, customMarginBasisPoints: number) {
-  return mode === "percent" ? customMarginBasisPoints : craftedMarginBasisPoints;
+/** A percentage product uses its own rate, or the shop-wide rate when it has none. */
+export function marginFor(mode: ProfitMode, customMarginBasisPoints: number, ownMarginBasisPoints: number | null = null) {
+  return mode === "percent" ? ownMarginBasisPoints ?? customMarginBasisPoints : craftedMarginBasisPoints;
+}
+
+/** Reads "3", "2,5" or "%3" as basis points; undefined when it is not a rate the panel accepts. */
+export function parseMarginPercent(input: string) {
+  const value = input.replace("%", "").replace(",", ".").trim();
+  if (!/^\d{1,2}(?:\.\d{1,2})?$/.test(value)) return undefined;
+  const [whole, decimals = ""] = value.split(".");
+  const basisPoints = Number(whole) * 100 + Number(decimals.padEnd(2, "0"));
+  return basisPoints <= marginLimitBasisPoints ? basisPoints : undefined;
 }
 
 export interface PriceInputs {

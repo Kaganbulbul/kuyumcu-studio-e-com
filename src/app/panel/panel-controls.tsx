@@ -191,8 +191,10 @@ export function CategoryPicker({ categories, value, nameLimit }: { categories: s
   );
 }
 
-/** Profit of a product: the shop-wide percentage (set under "Kur ve fiyat") or millesimal typed here. */
-export function ProfitPicker({ mode, additional, marginLabel }: { mode: "percent" | "millesimal"; additional: number | null; marginLabel: string }) {
+/** Profit of a product: a percentage (the shop-wide rate unless changed here) or millesimal typed here. */
+export function ProfitPicker({ mode, additional, margin, shopMargin }: {
+  mode: "percent" | "millesimal"; additional: number | null; margin: string; shopMargin: string;
+}) {
   const [current, setCurrent] = useState(mode);
   return (
     <div className={styles.profitPicker}>
@@ -200,7 +202,7 @@ export function ProfitPicker({ mode, additional, marginLabel }: { mode: "percent
         <legend>Kâr türü</legend>
         <label className={styles.check}>
           <input type="radio" name="profitMode" value="percent" checked={current === "percent"} onChange={() => setCurrent("percent")} />
-          {`Yüzde (${marginLabel})`}
+          Yüzde
         </label>
         <label className={styles.check}>
           <input type="radio" name="profitMode" value="millesimal" checked={current === "millesimal"} onChange={() => setCurrent("millesimal")} />
@@ -210,7 +212,15 @@ export function ProfitPicker({ mode, additional, marginLabel }: { mode: "percent
       {current === "millesimal" ? (
         <label>Ek milyem<input name="additional" inputMode="numeric" defaultValue={additional ?? ""} placeholder="Örneğin 300" /></label>
       ) : (
-        <p className={styles.hint}>Fiyat = gram × ayar × has altın kuru + {marginLabel}. Oran, Kur ve fiyat bölümünden tüm yüzdeli ürünler için değişir.</p>
+        <>
+          <label>Kâr yüzdesi (%)
+            <input name="productMargin" inputMode="decimal" defaultValue={margin} required maxLength={6}
+              pattern="\s*%?\s*\d{1,2}([.,]\d{1,2})?\s*" aria-describedby="product-margin-help" />
+          </label>
+          <p id="product-margin-help" className={styles.hint}>
+            {`Fiyat = gram × ayar × has altın kuru + yüzde. 0 ile 20 arasında, örneğin 3 veya 2,5. Mağaza oranında (%${shopMargin}) bırakırsanız Kur ve fiyat bölümünde oran değişince bu ürün de değişir.`}
+          </p>
+        </>
       )}
     </div>
   );

@@ -40,6 +40,8 @@ type PriceRow = {
   id: string;
   category: string;
   profitMode: ProfitMode;
+  /** The product's own percentage in basis points; null follows the shop-wide rate. */
+  marginBp: number | null;
   weightMilligrams: number;
   purityMillesimal: number;
   additionalMillesimal: number;
@@ -320,6 +322,10 @@ async function migrate(db: Db) {
   await step(16, (db) => db.exec(`
     ALTER TABLE products ADD COLUMN features TEXT NOT NULL DEFAULT '';
   `));
+  // A percentage product may carry its own rate; null follows the shop-wide rate.
+  await step(17, (db) => db.exec(`
+    ALTER TABLE products ADD COLUMN margin_bp INTEGER CHECK (margin_bp IS NULL OR (margin_bp >= 0 AND margin_bp <= 2000));
+  `));
   return db;
 }
 
@@ -483,7 +489,7 @@ export async function applyCatalogQuote(quoteKurusPerGram: number, observedAt: s
 
     const customMargin = await readCustomMargin(db);
     const rows = await db.all<PriceRow>(`
-      SELECT id, category, profit_mode AS profitMode, weight_mg AS weightMilligrams, purity_millesimal AS purityMillesimal,
+      SELECT id, category, profit_mode AS profitMode, margin_bp AS marginBp, weight_mg AS weightMilligrams, purity_millesimal AS purityMillesimal,
         additional_millesimal AS additionalMillesimal, price_kurus AS priceKurus
       FROM products
       WHERE weight_mg IS NOT NULL AND purity_millesimal IS NOT NULL AND additional_millesimal IS NOT NULL
@@ -498,7 +504,7 @@ export async function applyCatalogQuote(quoteKurusPerGram: number, observedAt: s
         publishedPriceKurus: row.priceKurus ?? undefined,
         recenter,
         quoteKurusPerGram,
-        marginBasisPoints: marginFor(row.profitMode, customMargin),
+        marginBasisPoints: marginFor(row.profitMode, customMargin, row.marginBp),
       });
       if (result.priceKurus === row.priceKurus) continue;
       await db.run("UPDATE products SET price_kurus = ? WHERE id = ?", result.priceKurus, row.id);
@@ -527,10 +533,10 @@ export function saveCustomMargin(marginBasisPoints: number) {
     const quote = await db.get<{ rate_kurus: number }>("SELECT rate_kurus FROM quote_state WHERE id = 1");
     if (!quote) return 0;
     const rows = await db.all<PriceRow>(`
-      SELECT id, category, profit_mode AS profitMode, weight_mg AS weightMilligrams, purity_millesimal AS purityMillesimal,
+      SELECT id, category, profit_mode AS profitMode, margin_bp AS marginBp, weight_mg AS weightMilligrams, purity_millesimal AS purityMillesimal,
         additional_millesimal AS additionalMillesimal, price_kurus AS priceKurus
       FROM products
-      WHERE profit_mode = 'percent'
+      WHERE profit_mode = 'percent' AND margin_bp IS NULL
         AND weight_mg IS NOT NULL AND purity_millesimal IS NOT NULL AND additional_millesimal IS NOT NULL
     `);
     const observedAt = new Date().toISOString();
@@ -550,13 +556,15 @@ export function saveCustomMargin(marginBasisPoints: number) {
 }
 
 const adminProductFields = `${publicProductFields}, published, revision,
-  additional_millesimal AS additionalMillesimal, profit_mode AS profitMode, rowid AS addedOrder`;
+  additional_millesimal AS additionalMillesimal, profit_mode AS profitMode, margin_bp AS marginBp, rowid AS addedOrder`;
 
 export type AdminProduct = CatalogProduct & {
   published: number;
   revision: number;
   additionalMillesimal: number | null;
   profitMode: ProfitMode;
+  /** The product's own percentage in basis points; null follows the shop-wide rate. */
+  marginBp: number | null;
   /** Grows with every added product; used to sort by newest or oldest. */
   addedOrder: number;
 };
@@ -622,6 +630,8 @@ type ProductChanges = {
   profitMode?: ProfitMode;
   /** Kept as it was when left out. */
   features?: string;
+  /** The product's own percentage; null follows the shop-wide rate, left out keeps it as it was. */
+  marginBp?: number | null;
   sale: { online: boolean; stock: number; withdrawalExempt: boolean };
   photos?: { add: UploadedPhoto[]; remove: number[]; cover: number | null };
 };
@@ -634,9 +644,10 @@ export function saveCatalogProduct(id: string | undefined, revision: number, cha
     const { pricing } = changes;
     const customMargin = await readCustomMargin(db);
     const profitMode = changes.profitMode ?? previous?.profitMode ?? defaultProfitMode(changes.category);
-    const margin = marginFor(profitMode, customMargin);
+    const marginBp = changes.marginBp === undefined ? previous?.marginBp ?? null : changes.marginBp;
+    const margin = marginFor(profitMode, customMargin, marginBp);
     const pricingChanged = (pricing?.weightMilligrams ?? null) !== (previous?.weightMilligrams ?? null)
-      || (previous !== undefined && margin !== marginFor(previous.profitMode, customMargin))
+      || (previous !== undefined && margin !== marginFor(previous.profitMode, customMargin, previous.marginBp))
       || (pricing?.purityMillesimal ?? null) !== (previous?.purityMillesimal ?? null)
       || (pricing?.additionalMillesimal ?? null) !== (previous?.additionalMillesimal ?? null);
     const quote = await db.get<{ rate_kurus: number; observed_at: string }>(
@@ -656,13 +667,13 @@ export function saveCatalogProduct(id: string | undefined, revision: number, cha
     await db.run(`
       UPDATE products SET name = ?, category = ?, material = ?, description = ?, published = ?,
         weight_mg = ?, purity_millesimal = ?, additional_millesimal = ?, price_kurus = ?,
-        online_sale = ?, stock = ?, withdrawal_exempt = ?, profit_mode = ?, features = ?, revision = revision + 1
+        online_sale = ?, stock = ?, withdrawal_exempt = ?, profit_mode = ?, features = ?, margin_bp = ?, revision = revision + 1
       WHERE id = ?
     `,
       changes.name, changes.category, changes.material, changes.description, Number(changes.published),
       pricing?.weightMilligrams ?? null, pricing?.purityMillesimal ?? null,
       pricing?.additionalMillesimal ?? null, price, Number(changes.sale.online), changes.sale.stock,
-      Number(changes.sale.withdrawalExempt), profitMode, changes.features ?? previous?.features ?? "", productId,
+      Number(changes.sale.withdrawalExempt), profitMode, changes.features ?? previous?.features ?? "", marginBp, productId,
     );
     if (changes.photos) await saveProductPhotos(db, productId, previous?.photoIds ?? [], changes.photos);
     if (quote && price !== null && price !== (previous?.priceKurus ?? null)) {

@@ -3,13 +3,13 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {
-  addCategory, categoryNameLimit, changeBestSeller, deleteCatalogProduct, deleteCategory, deleteRequest, deleteSiteImage, getShopSettings,
+  addCategory, categoryNameLimit, changeBestSeller, deleteCatalogProduct, deleteCategory, deleteRequest, deleteSiteImage, getCustomMargin, getShopSettings,
   getSiteContent, listCategories, productPhotoLimit, saveCatalogProduct, saveCustomMargin, saveShopSettings, saveSiteContent, saveSiteImage, setProductPublished,
   updateProductStock,
 } from "@/lib/catalog-store";
 import { stockLimit } from "@/lib/purchase";
 import { foldText } from "@/lib/catalog-filter";
-import { marginLimitBasisPoints } from "@/lib/pricing";
+import { parseMarginPercent } from "@/lib/pricing";
 import { newCategoryOption } from "@/lib/categories";
 import { readInstagramHandle } from "@/lib/shop-links";
 import { isPanelSignedIn, signInToPanel, signOutOfPanel } from "@/lib/panel-auth";
@@ -109,12 +109,8 @@ export async function saveSettings(form: FormData) {
 
 export async function saveMargin(form: FormData) {
   await requirePanel();
-  const value = text(form, "margin").replace("%", "").replace(",", ".").trim();
-  const [whole, decimals = ""] = value.split(".");
-  const marginBasisPoints = Number(whole) * 100 + Number(decimals.padEnd(2, "0"));
-  if (!/^\d{1,2}(?:\.\d{1,2})?$/.test(value) || marginBasisPoints > marginLimitBasisPoints) {
-    redirect("/panel?bolum=fiyat&notice=margin-invalid");
-  }
+  const marginBasisPoints = parseMarginPercent(text(form, "margin"));
+  if (marginBasisPoints === undefined) redirect("/panel?bolum=fiyat&notice=margin-invalid");
   await saveCustomMargin(marginBasisPoints);
   await syncIkasQuietly("Kâr payı değişti");
   refreshStorefront();
@@ -146,6 +142,11 @@ export async function saveProduct(form: FormData) {
   const profitField = text(form, "profitMode");
   const profitMode = profitField === "percent" || profitField === "millesimal" ? profitField : undefined;
   const additional = profitMode === "percent" ? "0" : text(form, "additional");
+  // The product's own rate; the shop-wide rate itself is not stored, so it keeps following that rate.
+  const ownMargin = profitMode === "percent" && form.has("productMargin") ? parseMarginPercent(text(form, "productMargin")) : undefined;
+  if (profitMode === "percent" && form.has("productMargin") && ownMargin === undefined) redirect(editor + "notice=margin-invalid#urun-formu");
+  const shopMargin = await getCustomMargin();
+  const marginBp = profitMode === "millesimal" ? null : ownMargin === undefined ? undefined : ownMargin === shopMargin ? null : ownMargin;
   const hasInputs = Boolean(grams || purity || (profitMode !== "percent" && additional));
   const [wholeGrams, decimals = ""] = grams.split(".");
   const weightMilligrams = Number(wholeGrams) * 1000 + Number(decimals.padEnd(3, "0"));
@@ -188,7 +189,7 @@ export async function saveProduct(form: FormData) {
   try {
     savedId = await saveCatalogProduct(id, revision, {
       name, category, material, description, photos: await readPhotos(form), published: form.has("published"),
-      pricing: hasInputs ? { weightMilligrams, purityMillesimal, additionalMillesimal } : null, profitMode, features,
+      pricing: hasInputs ? { weightMilligrams, purityMillesimal, additionalMillesimal } : null, profitMode, features, marginBp,
       sale: { online: onlineSale, stock, withdrawalExempt },
     });
   } catch {
