@@ -199,7 +199,7 @@ export async function saveProduct(form: FormData) {
   await changeBestSeller(savedId, form.has("bestSeller") ? "add" : "remove");
   await syncIkasQuietly("Ürün kaydedildi");
   refreshStorefront();
-  redirect(`/panel?urun=${savedId}&notice=saved#urun-formu`);
+  redirect(`/panel?urun=${savedId}&notice=saved`);
 }
 
 // List actions return to the same section with the same filters. Only known parameters are kept.

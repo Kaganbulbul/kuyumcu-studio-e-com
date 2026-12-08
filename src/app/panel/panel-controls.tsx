@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
+import { useSearchParams } from "next/navigation";
 import { newCategoryOption } from "@/lib/categories";
 import { campaignIcons, campaignTextColor, type Campaign } from "@/lib/site-content";
 import styles from "./panel.module.css";
@@ -243,12 +244,17 @@ export function StockCountInput({ value, limit, label }: { value: number; limit:
  * Takes the one-time notice ("Stok güncellendi…") out of the address once it is shown,
  * so reloading the page or the 15-second refresh does not show it again.
  */
+/** Notices that bring the page back to the top so the shop sees the success message first. */
+const topNotices = new Set(["saved"]);
+
 export function NoticeCleaner() {
+  const notice = useSearchParams().get("notice");
   useEffect(() => {
+    if (!notice) return;
+    if (topNotices.has(notice)) window.scrollTo({ top: 0, behavior: "instant" });
     const url = new URL(window.location.href);
-    if (!url.searchParams.has("notice")) return;
     url.searchParams.delete("notice");
     window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
-  }, []);
+  }, [notice]);
   return null;
 }
