@@ -254,7 +254,8 @@ export function NoticeCleaner() {
     if (topNotices.has(notice)) window.scrollTo({ top: 0, behavior: "instant" });
     const url = new URL(window.location.href);
     url.searchParams.delete("notice");
-    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    // null, not history.state: Next.js ignores its own state and would put the notice back on the next refresh.
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
   }, [notice]);
   return null;
 }
