@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import sharp from "sharp";
 import { getProductPhoto } from "@/lib/catalog-store";
 import { isPanelSignedIn } from "@/lib/panel-auth";
+import { hasSiteAccess, siteCookie } from "@/lib/site-gate";
 
 type Photo = { bytes: Uint8Array; type: string };
 // final: false for busy or failed resizes, which must not be cached as the variant.
@@ -44,6 +45,12 @@ function photoVariant(photo: Photo, width: number): Promise<Variant> {
 
 export async function GET(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
+  // Outside the site gate in proxy.ts: storefront visitors need the site password, panel users their panel session.
+  let panel: Promise<boolean> | undefined;
+  const panelSignedIn = () => (panel ??= isPanelSignedIn());
+  if (!hasSiteAccess(request.cookies.get(siteCookie)?.value) && !await panelSignedIn()) {
+    return new Response(null, { status: 404 });
+  }
   const requested = request.nextUrl.searchParams.get("foto");
   if (requested !== null && !/^\d{1,9}$/.test(requested)) return new Response(null, { status: 404 });
   const size = request.nextUrl.searchParams.get("boyut");
@@ -52,7 +59,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
     small: size === "kucuk" || size === "mini",
   };
   const photo = (await getProductPhoto(id, { ...options, includeDraft: false })) ??
-    (await isPanelSignedIn() ? await getProductPhoto(id, { ...options, includeDraft: true }) : undefined);
+    (await panelSignedIn() ? await getProductPhoto(id, { ...options, includeDraft: true }) : undefined);
   if (!photo) return new Response(null, { status: 404 });
   const width = size === "mini" ? 340 : size === "orta" ? 820 : null;
   const { photo: image, final } = width === null ? { photo, final: true } : await photoVariant(photo, width);
