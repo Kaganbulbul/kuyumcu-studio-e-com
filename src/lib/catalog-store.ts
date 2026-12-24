@@ -892,16 +892,20 @@ export function getQuoteStatus() {
   }));
 }
 
-/** Counts failed sign-ins for this key since the given time, and forgets older ones. */
-export function countLoginFailures(key: string, since: number) {
+/**
+ * Counts this sign-in attempt before the password is checked, and forgets older ones.
+ * Counting and writing are one statement, so parallel requests cannot all see a free slot.
+ * False once the limit is reached.
+ */
+export function reserveLoginAttempt(key: string, since: number, limit: number) {
   return withCatalog(async (db) => {
     await db.run("DELETE FROM login_failures WHERE at < ?", since);
-    return Number((await db.get<{ count: number }>("SELECT count(*) AS count FROM login_failures WHERE key = ? AND at >= ?", key, since))?.count ?? 0);
+    const { changes } = await db.run(
+      "INSERT INTO login_failures (key, at) SELECT ?, ? WHERE (SELECT count(*) FROM login_failures WHERE key = ? AND at >= ?) < ?",
+      key, Date.now(), key, since, limit,
+    );
+    return changes === 1;
   });
-}
-
-export async function recordLoginFailure(key: string) {
-  await withCatalog((db) => db.run("INSERT INTO login_failures (key, at) VALUES (?, ?)", key, Date.now()));
 }
 
 export async function clearLoginFailures(key: string) {
