@@ -24,6 +24,11 @@ export function hasSiteAccess(cookieValue: string | undefined) {
 
 /** Only same-site paths, so the sign-in page cannot send visitors elsewhere. */
 export function safeReturnPath(value: unknown) {
-  return typeof value === "string" && value.startsWith("/") && !value.startsWith("//") && !value.startsWith("/\\")
-    ? value : "/";
+  if (typeof value !== "string" || !value.startsWith("/")) return "/";
+  // Parsed as a browser would: it drops tabs and line breaks and reads a backslash as "/".
+  const base = "http://site.invalid";
+  if (!URL.canParse(value, base)) return "/";
+  const url = new URL(value, base);
+  const path = url.pathname + url.search + url.hash;
+  return url.origin === base && !path.startsWith("//") ? path : "/";
 }
